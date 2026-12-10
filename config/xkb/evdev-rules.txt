@@ -1,0 +1,15 @@
+# Insert into /usr/share/X11/xkb/rules/evdev (keep a .bak).
+# Cosmo lines must come before the stock catch-all in each section,
+# and "pc+" comes first so the Cosmo file wins for the planet keys.
+
+# layout[1] section, above the catch-all "*  *  =  pc+%l%(v)"
+  planetcosmo		 *			=	pc+planet_vndr/cosmo(%l)
+
+# layout[1] section (the second-group copy), above "*  *  =  pc+%l[1]%(v[1])"
+  planetcosmo		 *			=	pc+planet_vndr/cosmo(%l[1])
+
+# layout[2] section, above "*  *  =  +%l[2]%(v[2]):2"
+  planetcosmo		 *			=	+planet_vndr/cosmo(%l[2]):2
+
+# model section, above the catch-all "*  =  +inet(evdev)"
+  planetcosmo	=	+inet(evdev)+planet_vndr/cosmo(escape)

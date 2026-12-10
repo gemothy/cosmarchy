@@ -1,0 +1,22 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "theme": "system",
+  "autoupdate": false,
+  "model": "spark/<model-id>",
+  "provider": {
+    "spark": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "DGX Spark",
+      "options": {
+        "baseURL": "http://<spark-tailnet-ip>:8001/v1",
+        "apiKey": "<api-key>"
+      },
+      "models": {
+        "<model-id>": {
+          "name": "<model-id>",
+          "limit": { "context": 262144, "output": 8192 }
+        }
+      }
+    }
+  }
+}
