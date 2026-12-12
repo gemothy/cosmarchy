@@ -71,6 +71,8 @@ class Traffic:
 
 
 def observe(seconds):
+    if Path('/run/cosmarchy-private').exists():
+        raise RuntimeError('privacy mode')
     stats=Traffic()
     gate=PARAMS/'allow_open'
     if gate.read_text().strip()!='N' or (PARAMS/'power_fault').read_text().strip()!='N':

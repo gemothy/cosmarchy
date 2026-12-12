@@ -58,7 +58,7 @@ check "Linux slot" matches /dev/disk/by-partlabel/DEBIAN_KDE c7fff997dfb9058d448
 check "Original overlay" matches /dev/disk/by-partlabel/dtbo 532e60608ff3516b712400ef178a80d3842c95709a06ab7ba12522f750283d5a
 check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941fc032ad63b188aa2e6c07d667ee8e8dd99ccef71a1d94449
 md1=/var/lib/cosmarchy/md1
-check "Radio helper offline.py" matches "$md1/offline.py" 21a0eec4dcc4263d05241eda3fbf0747f311c4840caf77727f9b9836fa1d7b5a
+check "Radio helper offline.py" matches "$md1/offline.py" 1adbd62ebfb22eed74d62778500a7cb9f8a46bfc4f13439179b4c75577e802f3
 check "Radio helper cellular.py" matches "$md1/cellular.py" 73abd40ad76f41f57f89bfa891af85f563bca777e128d56b4f3f25cd9f595dbf
 check "Phone call helper" matches "$md1/phone.py" c572d8656923ac323dda3a1033635965614afc3f44173b49b3d76ea87cb5e7cf
 check "Handset speech helper" matches "$md1/voice.py" 865c2fbcae53dacc3060a11080e19bf491f4e116daf1d4c33455fa08e426bb06
@@ -89,7 +89,7 @@ check "Cover service" systemctl is-active --quiet cosmo-cover
 check "No automatic cover restarts" test "$(systemctl show -p NRestarts --value cosmo-cover)" = 0
 check "Cover service build" matches /usr/local/sbin/cosmo-cover bbe251b725c9caaf6f8f7055796c86a65a89bca836ccfaf2c41cf558740b315b
 check "Sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-cover-sleep 7c32ddaee5c1e28301b948df398ee3d7d0937d93134758a163e11536cea08bba
-check "Wi-Fi sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-wifi-sleep 564723fabf0d8d80d814d18fbc796861b451163418414a256272e120a78c541b
+check "Wi-Fi sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-wifi-sleep 27303cccd6b1a370d27c3528e4bb61677eb5190ba21dbdde54f4d39d3f91931b
 check "Ethernet gadget sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-gadget-sleep 802a5834e10b87e168643c02a50cd475bb4dc3811bd1698d5bfd65b506427222
 check "USB restore marker cleared" test ! -e /run/cosmo-gadget-restore
 check "Reference suspend policy" matches /etc/systemd/sleep.conf.d/10-cosmo-s2idle.conf 862dd6fb946a02336515246449818a81972a793f892ab1625b86852339986e02

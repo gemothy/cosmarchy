@@ -1,0 +1,9 @@
+[Unit]
+Description=Cosmarchy radio privacy transition (%i)
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/sbin/cosmarchy-privacy %i
+TimeoutStartSec=240

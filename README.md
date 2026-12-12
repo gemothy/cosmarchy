@@ -30,6 +30,7 @@ Welcome! Cosmarchy brings [Omarchy](https://omarchy.org) to the Cosmo’s six-in
 *These cover previews use the [In Orbit renderer](firmware/codi/README.md) with sample time, battery and message data.*
 
 - **On Home**, tap your companion to ask a question or press and hold to pet it.
+- **Privacy mode** in the right toolbar blocks radios for the current Linux boot. Tap twice to confirm and wait for **Radios blocked**. [How it works and what it cannot prevent](docs/privacy.md).
 - **In the right toolbar**, hold **Cover display** to switch companions or change the power policy. With the lid open, **Auto** stays lit on external power and times out after 30 seconds on battery.
 
 <details>

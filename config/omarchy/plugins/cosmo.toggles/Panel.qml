@@ -53,9 +53,37 @@ Panel {
   property string esimReport: "Tap to check"
   property var line: ({phase: "off"})
   readonly property bool phoneOn: line.phase !== "off" && line.phase !== "error"
+  readonly property string privacyState: state.privacy || "off"
+  readonly property bool restricted: privacyState!=="off" || privacyProc.running
+  property bool confirmPrivacy: false
+  property bool privacyError: false
+  Timer { id: privacyPrompt; interval: 5500; onTriggered: root.confirmPrivacy=false }
+  Process {
+    id: privacyProc
+    onExited: function(code) {
+      root.privacyError = code!==0
+      root.refresh()
+      root.dataAction("status")
+      privacyRefresh.restart()
+    }
+  }
+  Timer { id: privacyRefresh; interval: 1300; onTriggered: root.refresh() }
+  function changePrivacy() {
+    if (privacyProc.running || privacyState==="blocking" || privacyState==="restoring") return
+    if (!confirmPrivacy) {
+      confirmPrivacy=true
+      privacyPrompt.restart()
+      return
+    }
+    privacyPrompt.stop()
+    confirmPrivacy=false
+    privacyError=false
+    privacyProc.command=["cosmo-toggles","privacy",privacyState==="off" ? "on" : "off"]
+    privacyProc.running=true
+  }
   property string phoneNext: ""
   function phoneAction(action, digits) {
-    if (action==="start" && (cell.running || radioTask!=="")) return
+    if (action==="start" && (restricted || cell.running || radioTask!=="")) return
     if (phoneProc.running) {
       if (action==="end" || action==="stop" || action==="answer") phoneNext=action
       else if (action==="status" && !phoneNext) phoneNext=action
@@ -122,7 +150,7 @@ Panel {
   property var cell: ({available:false, running:false, label:"Offline checks"})
   property bool confirmData: false
   function dataAction(action) {
-    if (phoneOn && action === "start") return
+    if ((phoneOn || restricted) && action === "start") return
     if (cellProc.running || (action !== "status" && radioTask !== "")) return
     confirmData = false
     cellProc.command = ["cosmo-device-status", "cellular", action]
@@ -146,7 +174,7 @@ Panel {
   Timer { interval: 8000; running: root.confirmData; onTriggered: root.confirmData = false }
   onPageChanged: confirmData = false
   function checkRadio(which) {
-    if (phoneOn || cell.running || cellProc.running || radioTask !== "" || radioProc.running) return
+    if (restricted || phoneOn || cell.running || cellProc.running || radioTask !== "" || radioProc.running) return
     radioTask = which
     radioProc.command = ["cosmo-toggles", "inventory", which]
     radioProc.running = true
@@ -190,6 +218,7 @@ Panel {
   IpcHandler {
     target: "cosmo.device"
     function cover(): void { root.open(); root.openPage("cover") }
+    function privacyStatus(): string { return root.privacyState }
     function incomingVisible(): bool { return root.opened && root.page==="phone" && phoneView.visible && phoneView.incoming }
     function phone(): void { root.open(); root.openPage("phone") }
     function sims(): void { root.open(); root.openPage("sims") }
@@ -309,7 +338,7 @@ Panel {
   // Refresh only while open; nothing polls while the panel is closed.
   Timer { interval: 4000; repeat: true; running: root.opened && root.page === "main"; onTriggered: root.refresh() }
   Timer { interval: 2000; repeat: true; running: root.opened && root.page === "bt"; onTriggered: root.btRefresh() }
-  onOpenedChanged: { if (opened) { refresh(); coverAction("status"); dataAction("status") } else page = "main" }
+  onOpenedChanged: { if (opened) { refresh(); coverAction("status"); dataAction("status") } else { page = "main"; confirmPrivacy=false } }
 
   // ---------------------------------------------------------- bar button
   BarIconButton {
@@ -577,7 +606,7 @@ Panel {
         fg: root.fg; bg: root.bg; accent: root.accent; family: root.fontFamily
         session: root.line
         companion: root.cover.companion || "cosmorca"
-        modemBusy: !!root.cell.running || root.radioTask!==""
+        modemBusy: root.restricted || !!root.cell.running || root.radioTask!==""
         onAction: function(name,digits) { root.phoneAction(name,digits) }
         onBack: root.page="main"
       }
@@ -626,6 +655,8 @@ Panel {
             Tile {
               required property var modelData
               width: (grid.width - 3 * grid.columnSpacing) / 4
+              enabled: !root.restricted || !["wifi","bluetooth"].includes(modelData.id)
+              sub: enabled ? "" : "Blocked"
               icon: modelData.icon
               label: modelData.label
               hasMore: modelData.page !== undefined
@@ -642,7 +673,20 @@ Panel {
           width: parent.width
           spacing: root.gap
           Tile {
-            width: (parent.width - root.gap) / 2
+            width: (parent.width - 2*root.gap) / 3
+            icon: "󰒃"
+            label: "Privacy mode"
+            on: root.privacyState==="on"
+            pending: privacyProc.running
+            sub: root.confirmPrivacy ? (root.privacyState==="off" ?
+                   (root.phoneOn ? "Stop phone too?" : "Block radios?") : "Restore radios?") :
+                 root.privacyError ? "Check radios" :
+                 ({"off":"Off", "on":"Radios blocked", "partial":"Check radios",
+                   "blocking":"Blocking…", "restoring":"Restoring…"})[root.privacyState] || "Check radios"
+            onTapped: root.changePrivacy()
+          }
+          Tile {
+            width: (parent.width - 2*root.gap) / 3
             icon: "󰍹"; label: "Cover display"
             character: root.cover.companion || ""
             sub: root.cover.label
@@ -653,8 +697,8 @@ Panel {
             onMore: root.openPage("cover")
           }
           Tile {
-            width: (parent.width - root.gap) / 2
-            icon: "󰒧"; label: root.cell.available ? "Mobile data & SIMs" : "SIM & eSIM"
+            width: (parent.width - 2*root.gap) / 3
+            icon: "󰒧"; label: root.cell.available ? "Mobile & SIMs" : "SIM & eSIM"
             sub: root.radioTask !== "" ? "Checking offline…" : root.cell.label
             on: !!root.cell.online
             hasMore: true
@@ -712,7 +756,7 @@ Panel {
           PillButton {
             visible: !devicePage.isCover
             icon: "＋"; label: "Add eSIM"
-            enabled: !root.phoneOn && !root.cell.running && !root.radioTask && !root.confirmData
+            enabled: !root.restricted && !root.phoneOn && !root.cell.running && !root.radioTask && !root.confirmData
             opacity: enabled ? 1 : 0.5
             onTapped: root.runAction("cosmo-esim")
           }
@@ -753,7 +797,7 @@ Panel {
         Tile {
           width: parent.width
           visible: !devicePage.isCover && !!root.cell.available
-          enabled: !root.phoneOn && root.radioTask === "" && !cellProc.running && !root.cell.stopping
+          enabled: !root.restricted && !root.phoneOn && root.radioTask === "" && !cellProc.running && !root.cell.stopping
           opacity: enabled ? 1 : 0.6
           icon: "󰢾"
           label: root.cell.running ? "Turn off mobile data" :
@@ -792,7 +836,7 @@ Panel {
                     root.cover.on ? "Syncing…" : "Selected · on wake") :
                     root.radioTask === modelData.key ? "Checking…" : modelData.hint
               on: devicePage.isCover ? (root.cover.policy === modelData.key || root.cover.companion === modelData.key) : root.radioTask === modelData.key
-              enabled: devicePage.isCover ? root.cover.available === true : !root.phoneOn && root.radioTask === "" && !root.cell.running && !root.confirmData
+              enabled: devicePage.isCover ? root.cover.available === true : !root.restricted && !root.phoneOn && root.radioTask === "" && !root.cell.running && !root.confirmData
               opacity: enabled || on ? 1 : 0.6
               onTapped: {
                 if (devicePage.isCover) root.coverAction(modelData.key)

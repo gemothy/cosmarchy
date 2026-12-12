@@ -1,0 +1,11 @@
+[Unit]
+Description=Verify this boot's Cosmarchy radio blocks
+ConditionPathExists=/run/cosmarchy-private
+After=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/cosmarchy-privacy guard
+Restart=on-failure
+RestartSec=2
+UMask=0077

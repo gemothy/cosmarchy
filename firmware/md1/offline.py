@@ -115,6 +115,7 @@ def guarded(operation):
     check(subprocess.check_output(['findmnt','-n','-o','FSTYPE','/run']).strip()==b'tmpfs','/run must be volatile')
     lock=open('/run/cosmarchy-sim.lock','a')
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    check(not Path('/run/cosmarchy-private').exists(),'privacy mode')
     check(idle_or_unloaded(),'modem busy or unreadable')
     for service in ['ModemManager','cosmo-lte',m.FSUNIT]:
         check(subprocess.run(['systemctl','is-active','--quiet',service]).returncode in (3,4),'service active')

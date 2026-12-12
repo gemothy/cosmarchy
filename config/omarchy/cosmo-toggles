@@ -21,6 +21,12 @@ st_haptics()    { systemctl --user is-active --quiet cosmo-haptics; }
 ids="tailscale wifi bluetooth dnd nightlight awake dictation haptics"
 
 case "${1:-}" in
+  privacy)
+    case "${2:-}" in
+      on|off) exec sudo -n /usr/bin/systemctl start "cosmarchy-privacy@$2.service" ;;
+      *) exit 2 ;;
+    esac
+    ;;
   cover|inventory)
     exec "$HOME/.local/bin/cosmo-device-status" "$1" "${2:-status}"
     ;;
@@ -34,7 +40,17 @@ case "${1:-}" in
     ( brightnessctl -d "$backlight" -m 2>/dev/null | awk -F, '{gsub("%","",$4); print $4+0}' >"$tmp/brightness" ) &
     ( wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null >"$tmp/volume" ) &
     wait
-    out="{"; sep=""
+    privacy=off
+    if [ -r /run/cosmarchy-privacy-state ]; then
+      read -r privacy </run/cosmarchy-privacy-state
+    fi
+    case "$privacy" in
+      on) systemctl is-active -q cosmarchy-privacy-guard.service || privacy=partial ;;
+      off) [ ! -d /run/cosmarchy-private ] || privacy=partial ;;
+      partial|restoring|blocking) ;;
+      *) privacy=partial ;;
+    esac
+    out=$(printf '{"privacy":"%s"' "$privacy"); sep=","
     for id in $ids; do out+="$sep\"$id\":$(cat "$tmp/$id" 2>/dev/null || echo false)"; sep=","; done
     vol=$(awk '/Volume:/{printf "%d", $2*100+0.5}' "$tmp/volume"); grep -q MUTED "$tmp/volume" && muted=true || muted=false
     out+=",\"brightness\":$(cat "$tmp/brightness" 2>/dev/null || echo 0),\"volume\":${vol:-0},\"muted\":$muted}"
