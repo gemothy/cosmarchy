@@ -54,7 +54,7 @@ To help out, try a [host-side test](CONTRIBUTING.md#checks-without-a-phone) or s
 
 | Hardware | Evidence |
 |---|---|
-| NT36672 | One device booted Linux with the MD1 node. Offline SIM checks, the cover and s2idle resume were tested. |
+| NT36672 | One device booted Linux with the MD1 node. An isolated LTE connection, offline SIM checks, the cover and s2idle resume were tested. |
 | SSD2092 | Untested with this configuration. Do not apply the NT36672 boot recipe. |
 | Other builds | The recovery scripts require private reference files. No general installer is provided. |
 
@@ -75,13 +75,20 @@ anything else: see the cosmo-linux618
 
 ## Firmware and modem experiments
 
-[In Orbit](firmware/codi/README.md) runs on the cover’s STM32 controller. It leaves the original external resources intact. The **SIM & eSIM** cards in Quick Settings run offline checks only. See the [build, recovery and test notes](docs/firmware.md) for the NT36672 Linux slot, cover controls and modem results.
+[In Orbit](firmware/codi/README.md) runs on the cover’s STM32 controller. It leaves the original external resources intact. The **Mobile data & SIMs** panel keeps physical SIM and eSIM inventory offline. A separate switch starts an experimental LTE session for Lucky Mobile. See the [build, recovery and test notes](docs/firmware.md) for the NT36672 Linux slot, cover controls and modem results.
 
 The experiment uses [Yang’s MD1 driver](https://github.com/yangzepa/cosmo-linux618/tree/cc03e07b5be3d1e756fa98dbf076eeb9add35590/modem/cosmo-md1) and [device tree work](https://github.com/yangzepa/cosmo-linux618/tree/8cb09849fd805256edc995884190a6cb102b6387). Cosmarchy adds repeat-start handling for offline checks, an lpac adapter and NT36672 hardware results. See [the upstream discussion](https://github.com/atzandrew/cosmo-linux618/pull/5).
 
+<details>
+<summary>See the optional LTE controls</summary>
+
+![Mobile data off with separate offline physical SIM and eSIM checks](docs/images/mobile-data.png)
+
+</details>
+
 ## Remaining Linux limitations
 
-- The modem supports offline physical SIM and eSIM inventory on this unit. A single radio test with an unactivated physical SIM detected signal and registration was denied. Carrier service, calls, SMS and mobile data remain unverified. Use Wi-Fi or a hotspot.
+- The modem supports offline physical SIM and eSIM inventory on this unit. An activated physical SIM passed an isolated IPv4 test on Lucky Mobile. Everyday desktop connectivity, calls, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
 - No GPS, rear camera, NFC or fingerprint reader.
 - Wi-Fi is off during sleep and no WPA3-only networks.
 

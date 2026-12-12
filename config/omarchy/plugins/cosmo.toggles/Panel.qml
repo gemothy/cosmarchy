@@ -60,8 +60,33 @@ Panel {
     coverProc.command = ["cosmo-toggles", "cover", action]
     coverProc.running = true
   }
+  property var cell: ({available:false, running:false, label:"Offline checks"})
+  property bool confirmData: false
+  function dataAction(action) {
+    if (cellProc.running || (action !== "status" && radioTask !== "")) return
+    confirmData = false
+    cellProc.command = ["cosmo-device-status", "cellular", action]
+    cellProc.running = true
+  }
+  Process {
+    id: cellProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try { root.cell = JSON.parse(text) }
+        catch (e) { root.cell = {available:false, label:"Unavailable"} }
+      }
+    }
+  }
+  Timer {
+    interval: 2500; repeat: true
+    running: root.opened && (root.page === "main" || root.page === "sims")
+    onTriggered: if (!root.confirmData) root.dataAction("status")
+  }
+  Timer { interval: 8000; running: root.confirmData; onTriggered: root.confirmData = false }
+  onPageChanged: confirmData = false
   function checkRadio(which) {
-    if (radioTask !== "" || radioProc.running) return
+    if (cell.running || cellProc.running || radioTask !== "" || radioProc.running) return
     radioTask = which
     radioProc.command = ["cosmo-toggles", "inventory", which]
     radioProc.running = true
@@ -221,7 +246,7 @@ Panel {
   // Refresh only while open; nothing polls while the panel is closed.
   Timer { interval: 4000; repeat: true; running: root.opened && root.page === "main"; onTriggered: root.refresh() }
   Timer { interval: 2000; repeat: true; running: root.opened && root.page === "bt"; onTriggered: root.btRefresh() }
-  onOpenedChanged: { if (opened) { refresh(); coverAction("status") } else page = "main" }
+  onOpenedChanged: { if (opened) { refresh(); coverAction("status"); dataAction("status") } else page = "main" }
 
   // ---------------------------------------------------------- bar button
   BarIconButton {
@@ -551,8 +576,9 @@ Panel {
           }
           Tile {
             width: (parent.width - root.gap) / 2
-            icon: "󰒧"; label: "SIM & eSIM"
-            sub: root.radioTask !== "" ? "Checking offline…" : "Offline checks"
+            icon: "󰒧"; label: root.cell.available ? "Mobile data & SIMs" : "SIM & eSIM"
+            sub: root.radioTask !== "" ? "Checking offline…" : root.cell.label
+            on: !!root.cell.online
             hasMore: true
             onTapped: root.openPage("sims")
             onHeld: root.openPage("sims")
@@ -607,7 +633,7 @@ Panel {
           PillButton { icon: "‹"; label: "Back"; onTapped: root.page = "main" }
           Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: devicePage.isCover ? "COVER DISPLAY" : "SIM & ESIM"
+            text: devicePage.isCover ? "COVER DISPLAY" : root.cell.available ? "MOBILE DATA & SIMS" : "SIM & ESIM"
             color: root.accent; font.family: root.fontFamily
             font.pixelSize: Style.font.caption; font.bold: true; font.letterSpacing: 1.5
           }
@@ -623,7 +649,7 @@ Panel {
             Text {
               width: parent.width; elide: Text.ElideRight
               text: devicePage.isCover ? root.cover.label :
-                    (root.radioTask === "" ? "Offline checks" : (root.radioTask === "sim" ? "Checking physical SIM…" : "Reading eSIM profiles…"))
+                    (root.radioTask === "" ? (root.cell.available ? root.cell.label : "Offline checks") : (root.radioTask === "sim" ? "Checking physical SIM…" : "Reading eSIM profiles…"))
               color: root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.body; font.bold: true
             }
             Text {
@@ -631,9 +657,28 @@ Panel {
               text: devicePage.isCover ? (root.cover.policy === "off" ? "Tap Wake to return to Auto. Your companion will appear on wake." :
                     root.cover.policy === "on" ? "The cover stays on until you close the lid or choose Auto." :
                     "Auto stays on while charging and sleeps after 30 seconds on battery.") :
+                    root.cell.running ? "Wi-Fi takes priority. Data stops before sleep. MB counts this session." :
+                    root.cell.available && !root.radioTask ? "Lucky Mobile · physical SIM. Apps can use paid data when Wi-Fi drops." :
                     "Checks temporarily power the modem in flight mode. Profiles stay unchanged."
               color: root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.bodySmall
             }
+          }
+        }
+        Tile {
+          width: parent.width
+          visible: !devicePage.isCover && !!root.cell.available
+          enabled: root.radioTask === "" && !cellProc.running && !root.cell.stopping
+          opacity: enabled ? 1 : 0.6
+          icon: "󰢾"
+          label: root.cell.running ? "Turn off mobile data" :
+                 root.confirmData ? "Tap again to connect" : "Turn on mobile data"
+          sub: root.cell.running ? "Disconnect this session" :
+               root.confirmData ? "Allow apps to use your data plan" : "LTE · off after sleep or restart"
+          on: !!root.cell.running
+          onTapped: {
+            if (root.cell.running) root.dataAction("stop")
+            else if (root.confirmData) root.dataAction("start")
+            else root.confirmData = true
           }
         }
         Grid {
@@ -661,7 +706,7 @@ Panel {
                     root.cover.on ? "Syncing…" : "Selected · on wake") :
                     root.radioTask === modelData.key ? "Checking…" : modelData.hint
               on: devicePage.isCover ? (root.cover.policy === modelData.key || root.cover.companion === modelData.key) : root.radioTask === modelData.key
-              enabled: devicePage.isCover ? root.cover.available === true : root.radioTask === ""
+              enabled: devicePage.isCover ? root.cover.available === true : root.radioTask === "" && !root.cell.running && !root.confirmData
               opacity: enabled || on ? 1 : 0.6
               onTapped: {
                 if (devicePage.isCover) root.coverAction(modelData.key)
@@ -673,7 +718,8 @@ Panel {
         Text {
           width: parent.width; wrapMode: Text.WordWrap
           text: devicePage.isCover ? "Use the same button beside the cover to turn it off and wake it again." :
-                "Tap either card to refresh its last result. Allow about 15 seconds."
+                root.cell.running ? "Turn off mobile data to run offline SIM checks." :
+                "SIM checks run in flight mode and leave profiles unchanged."
           color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.bodySmall
         }
       }

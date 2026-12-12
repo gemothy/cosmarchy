@@ -1,0 +1,13 @@
+[Unit]
+Description=Cosmarchy LTE (physical Lucky Mobile SIM)
+Conflicts=sleep.target
+Before=sleep.target
+After=NetworkManager.service
+ConditionPathExists=/var/lib/cosmarchy/md1/cellular.py
+
+[Service]
+Type=exec
+RuntimeDirectory=cosmarchy-cellular
+ExecStart=/usr/bin/python3 -I -B /var/lib/cosmarchy/md1/cellular.py desktop
+TimeoutStopSec=150
+Restart=no

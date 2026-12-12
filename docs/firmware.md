@@ -8,7 +8,7 @@ Recovery paths below are examples. The private directories and original images a
 
 Open the existing Quick Settings widget. Tap **Cover display** to toggle it. Hold the tile or tap its arrow for **Auto**, **Wake**, **Keep on** and **Turn off**. Wake starts the automatic timer again. With In Orbit running and the lid open, the tile shows **Waking…** until the controller requests its display settings and Linux sends a reply. After three seconds without that exchange, or 30 seconds without a refresh, it shows **No reply · try Wake**. The controls remain available. This checks communication only. The controller cannot confirm visible brightness. Stock firmware continues to show the requested state. Charging, manual off and the unplugged timer were checked on the reference phone.
 
-Open **SIM & eSIM** and tap a card to run an offline check. Opening the menu only reads cover status and the original desktop settings. Results stay in the panel until refreshed or the shell restarts. Both physical SIM readiness and read-only eUICC inventory were verified. These checks do not confirm carrier service.
+Open **Mobile data & SIMs** (or **SIM & eSIM** without the LTE service) and tap Physical SIM or eSIM for an offline check. Opening the menu reads local status and never powers up MD1. Results stay in the panel until refreshed or the shell restarts. Both physical SIM readiness and read-only eUICC inventory were verified. These checks do not confirm carrier service.
 
 The reference install maps config/omarchy/plugins/cosmo.toggles to ~/.config/omarchy/plugins/cosmo.toggles and installs cosmo-toggles and cosmo-device-status from config/omarchy into ~/.local/bin as executables. It reuses the existing shell.json widget placement and theme. It requires the cover daemon and CLI. Offline checks require noninteractive access to the installed root-owned radio wrapper. The original panel and toggle script are backed up on this unit under ~/.config/omarchy/backups/firmware-EXAMPLE. Restore those two files and run `omarchy-restart-shell` to revert the UI.
 
@@ -52,11 +52,40 @@ The offline helper refuses to start when MD1 is loaded but its state cannot be r
 
 ### One supervised radio observation
 
-On 11 December the owner authorized one observation with an unactivated physical SIM. The isolated helper verified the AT-only configuration and flight mode before briefly enabling radio reception and registration. Both CEREG and CREG went from 2 (searching) to 3 (registration denied). CSQ changed from unknown to 11 and then 12. This confirms a signal reading. It does not identify the network or establish why registration failed. There was no APN setup, Linux cellular interface, data session request, call, text or eSIM change. The toolbar remains offline.
+On 11 December the owner authorized one observation with an unactivated physical SIM. The isolated helper verified the AT-only configuration and flight mode before briefly enabling radio reception and registration. Both CEREG and CREG went from 2 (searching) to 3 (registration denied). CSQ changed from unknown to 11 and then 12. This confirms a signal reading. It does not identify the network or establish why registration failed. There was no APN setup, Linux cellular interface, data session request, call, text or eSIM change. Those inventory actions remain offline.
 
 The five-second wait for the final flight-mode response timed out. The separate shutdown path ran and the kernel logged a requested power-off. The observation unit exited with an error after 32.7 seconds total. MD1 returned to idle, both data flags were disabled, the AT port disappeared and all six calibration checksums matched. A subsequent normal offline physical SIM check independently confirmed flight mode, SIM readiness, unchanged calibration and idle shutdown. This was a separate modem start. The original transition to flight mode remains unconfirmed.
 
-Keep the lid open during diagnostics. The helper inhibits sleep and refuses a busy modem. It is incompatible with a concurrent ModemManager session. No subscription activation, successful network registration, calls, texts, mobile data, IMS, emergency calling or profile provisioning has been verified. Do not rely on this build for phone service.
+Keep the lid open during diagnostics. The helper inhibits sleep and refuses a busy modem. It is incompatible with a concurrent ModemManager session. Calls, texts, IMS, emergency calling and profile provisioning remain unverified. Do not rely on this build for phone service.
+
+## Experimental mobile data
+
+On 12 December an activated Lucky Mobile physical SIM registered on the home network under Linux. CEREG and CREG changed from 2 to 1. The modem assigned an IPv4 address. The only route in a separate network namespace led to 1.1.1.1 through ccmni0. Ping received a reply and a TCP handshake on port 443 succeeded. Flight mode was confirmed, MD1 returned to idle and six calibration hashes matched.
+
+Two preceding attempts with the network stage disabled returned registration denied, including one with the same APN. Both flight-mode commands timed out before hardware shutdown. The working trial started the network stage **after HS2 and before registration**. This is a reproducible sequence to investigate, with no established cause for the earlier rejections.
+
+### Using the switch
+
+1. Use an activated physical Lucky Mobile SIM. This build sets the [Lucky Mobile APN](https://www.luckymobile.ca/support/phone/access-point-name) to `connect` in a temporary Linux modem working copy. No eSIM profile is selected or modified.
+2. Open **Mobile data & SIMs** from the right toolbar. Tap **Turn on mobile data**, then confirm within eight seconds. Apps may use paid data. The panel reports the raw CSQ reading and total interface bytes for this session in decimal MB. Your carrier’s accounting can differ.
+3. Turn data off before running either offline check. The systemd unit also conflicts with sleep and does not start at boot. After sleep or a connection drop, start a fresh session manually.
+
+The desktop route uses metric 1050, behind the reference Wi-Fi route at 600. DNS stays with the existing desktop resolver. A virtual-link test on the Cosmo verified route selection, fallback, Wi-Fi recovery and teardown on a simulated roaming indication. The service requires home registration and stops on observed registration loss. This does not guarantee protection from roaming charges. Desktop DNS, real network handover, suspend during LTE and sustained traffic need live testing.
+
+### Reference integration
+
+The cellular helper and updated offline helper live beside `cosmo-lte` in the private MD1 directory. They share the modem lock, volatile boot metadata, SIM readiness checks and shutdown path. The static unit in `services/device/etc/systemd/system` runs the desktop mode. Install the matching `cosmo-device-status` and `cosmo.toggles/Panel.qml` together. The reference user already has permission to start and stop the unit. Opening the panel requires no elevated permissions.
+
+Use `sudo bash services/device/tests/route-cellular.sh` on the configured reference system for the virtual-link test. It does not access the modem. A separate probe for live DNS and HTTPS uses paid data and requires explicit consent. Run only with the desktop session off, the lid open and the modem idle.
+
+```sh
+sudo systemd-run --quiet --wait --collect --pipe --unit=cosmarchy-cellular-probe \
+  -p RuntimeDirectory=cosmarchy-cellular \
+  systemd-inhibit --what=sleep --mode=block --why=LTE-test \
+  /usr/bin/python3 -I -B /var/lib/cosmarchy/md1/cellular.py probe
+```
+
+Run `sudo bash services/device/check-reference.sh` after shutdown. It accepts the named recovery directories or one unambiguous original directory per bundle and verifies the pinned hashes. Never post raw modem logs, calibration files or identifiers.
 
 ## Controller status and recovery
 

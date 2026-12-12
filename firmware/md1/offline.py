@@ -106,7 +106,10 @@ def idle_or_unloaded():
 
 def main():
     check(os.getuid()==0 and sys.argv[1:] in (['sim'],['esim']),'use sim or esim as root')
-    esim=sys.argv[1]=='esim'
+    guarded(lambda before: inspect_cards(sys.argv[1]=='esim',before))
+
+def guarded(operation):
+    check(os.getuid()==0,'root required')
     check(os.uname().release=='6.18.58-cosmo','unexpected kernel')
     check(Path('/sys/firmware/devicetree/base/modem@10014000/compatible').read_bytes()==b'cosmo,mt6771-md1-draft\0','unexpected modem')
     check(subprocess.check_output(['findmnt','-n','-o','FSTYPE','/run']).strip()==b'tmpfs','/run must be volatile')
@@ -122,10 +125,10 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, request_stop)
     checkpoint()
-    inspect_cards(esim, before)
+    operation(before)
     checkpoint()
 
-def inspect_cards(esim, before):
+def inspect_cards(esim, before, on_ready=None):
     at=None
     try:
         if esim:
@@ -159,6 +162,10 @@ def inspect_cards(esim, before):
                 state=next((x.split(':',1)[1].strip() for x in lines if x.startswith('+CPIN:')),None)
                 if final=='OK' and state in ('READY','SIM PIN','SIM PUK'):
                     print('SIM status:',state,flush=True)
+                    if on_ready is not None:
+                        check(state=='READY','physical SIM locked')
+                        checkpoint()
+                        on_ready(at)
                     break
                 time.sleep(2)
             else:

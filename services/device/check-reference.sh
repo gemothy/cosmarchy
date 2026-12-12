@@ -23,7 +23,7 @@ modem_idle() {
     [[ ! -e /sys/module/cosmo_md1 ]] || grep -qx 'stage: idle' "$state" || return 1
     [[ ! -e /dev/wwan0at0 && ! -L /usr/lib/firmware/cosmo-md1-lk-tags.bin ]] || return 1
     local unit
-    for unit in cosmarchy-offline.service cosmo-lte-fsd.service; do
+    for unit in cosmarchy-cellular.service cosmarchy-offline.service cosmo-lte-fsd.service; do
         [[ $(systemctl show --value -p ActiveState "$unit") == inactive ]] || return 1
     done
 }
@@ -58,7 +58,10 @@ check "Linux slot" matches /dev/disk/by-partlabel/DEBIAN_KDE c7fff997dfb9058d448
 check "Original overlay" matches /dev/disk/by-partlabel/dtbo 532e60608ff3516b712400ef178a80d3842c95709a06ab7ba12522f750283d5a
 check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941fc032ad63b188aa2e6c07d667ee8e8dd99ccef71a1d94449
 md1=/var/lib/cosmarchy/md1
-check "Radio helper offline.py" matches "$md1/offline.py" 3828829db4cb05fbf769bf399f4ba07091efbbe7e44394c2589f5a734098ced5
+check "Radio helper offline.py" matches "$md1/offline.py" cb3358677c1f66b1c7de0c45cb8f72c9dac103400ae7b501b922479a8cbd12d5
+check "Radio helper cellular.py" matches "$md1/cellular.py" eec446a466ee1b03afc00538db4ddd375dde98ae3b8dbb2b741c02128dbfe1cf
+check "Opt-in LTE service" matches /etc/systemd/system/cosmarchy-cellular.service bd2f783516f15c8a2116498c4e8ef0fc9ae882b91d2f2c765bbd58aa85a2044a
+check "LTE service has no boot target" test "$(systemctl show -p UnitFileState --value cosmarchy-cellular.service)" = static
 check "Radio helper transport.py" matches "$md1/transport.py" 02bdc4e6cceb97979a3ad5cb401d1531f3124686d0c06b2dd8b0e917db4827e7
 check "Radio helper cosmo-lte" matches "$md1/cosmo-lte" 1b2ffce5121a187e08075822e50d6d66d72271b285a6f64ee83899cb48b2b873
 check "Radio helper aw6302.py" matches "$md1/aw6302.py" afc8c6974cd92a085b0e324d7f72cc904ea739ad5f9f091ba04f73af822f37f4
@@ -89,11 +92,25 @@ if [[ ${1:-} == --after-sleep ]]; then
 fi
 # Hash the private files without loading or running any recovery code.
 boot=/var/lib/cosmarchy/boot-test
-trial=/var/lib/cosmarchy/cover/reference-trial
-stock=/var/lib/cosmarchy/cover/reference-stock/stock
+# Early builds used unique private directories. Never choose between multiple trials.
+bundle() {
+    local root=/var/lib/cosmarchy/cover
+    if [[ -d "$root/reference-$1" ]]; then
+        printf '%s\n' "$root/reference-$1"
+        return
+    fi
+    local dirs=("$root/$2".*)
+    if (( ${#dirs[@]} != 1 )) || [[ ! -d ${dirs[0]} ]]; then
+        echo "Missing or ambiguous $1 recovery bundle" >&2
+        return 1
+    fi
+    printf '%s\n' "${dirs[0]}"
+}
+trial=$(bundle trial check)
+stock=$(bundle stock stock)/stock
 check "Original Linux image" matches "$boot/previous.img" 0293787165ae6b819efb99ee8f19c1fe68dc92d20e0850af556c8453f84d818d
 check "Installed Linux image copy" matches "$boot/candidate.img" c7fff997dfb9058d4489188650d9e94b3d556aee11cf539c8a6b7febc362211f
-companions=/var/lib/cosmarchy/cover/reference-companions
+companions=$(bundle companions companions)
 check "Companion image copy" matches "$companions/orbit-companions.bin" b81600f0dd1633c771bcf657a1e1e2307f181ff0e97cfb9e5cbf69d3f0d2e48f
 check "Companion trial helper" matches "$companions/stm32/reference_trial.py" eaf54e626998d0ccf2e0400796224d16759d345e24eec3075ad91d4061966f45
 check "Cover control" matches /usr/local/bin/cosmarchy-cover cc13f72eddf46f18c9fa74be8a1f16643b2b42469995e2fd40785b2378ba29fb
