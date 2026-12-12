@@ -44,7 +44,7 @@ cover() {
     echo "$status"
     [[ $status == *"firmware=Cosmarchy-dev resource=none"* ]] || return 1
     if [[ $status == *"requested=on "* ]]; then
-        [[ $status == *" link=responsive "* && $status == *" selectable=1"* ]] || return 1
+        [[ $status == *" link=responsive "* && $status == *" selectable=1 calls=1"* ]] || return 1
         [[ $status == *" companion=cat applied=cat "* ||
            $status == *" companion=cosmorca applied=cosmorca "* ]] || return 1
         [[ $status =~ last_rx_seconds=([0-9]+)[[:space:]] ]] && (( BASH_REMATCH[1] < 30 ))
@@ -59,7 +59,9 @@ check "Original overlay" matches /dev/disk/by-partlabel/dtbo 532e60608ff3516b712
 check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941fc032ad63b188aa2e6c07d667ee8e8dd99ccef71a1d94449
 md1=/var/lib/cosmarchy/md1
 check "Radio helper offline.py" matches "$md1/offline.py" cb3358677c1f66b1c7de0c45cb8f72c9dac103400ae7b501b922479a8cbd12d5
-check "Radio helper cellular.py" matches "$md1/cellular.py" 4189c5c6e73d82f27bbbbe98df134cf4463c9dbe79ab63d99706f604a495f539
+check "Radio helper cellular.py" matches "$md1/cellular.py" 73abd40ad76f41f57f89bfa891af85f563bca777e128d56b4f3f25cd9f595dbf
+check "Phone signaling helper" matches "$md1/phone.py" 43a946dfa393c5305917ed3909a3b5d00d174286c9307714ce8a19ddcaa769c2
+check "Phone service template" matches /etc/systemd/system/cosmarchy-phone@.service 0cef429bd1c9a49ea09ee7471b1c4c80b88c552746f939d2850be6aacaa03ffc
 check "Opt-in LTE service" matches /etc/systemd/system/cosmarchy-cellular.service 89a81879733f4be7561824f9ac7e133fa4847789763f5decc1b6d8674d567898
 check "LTE service has no boot target" test "$(systemctl show -p UnitFileState --value cosmarchy-cellular.service)" = static
 check "Radio helper transport.py" matches "$md1/transport.py" 02bdc4e6cceb97979a3ad5cb401d1531f3124686d0c06b2dd8b0e917db4827e7
@@ -75,7 +77,7 @@ check "Power daemon" systemctl is-active --quiet cosmo-powerd
 check "Power tuning ran successfully" power_tuned
 check "Cover service" systemctl is-active --quiet cosmo-cover
 check "No automatic cover restarts" test "$(systemctl show -p NRestarts --value cosmo-cover)" = 0
-check "Cover service build" matches /usr/local/sbin/cosmo-cover 59b5225c692e2c826634c22049704945bdec44ffda5be2c33ae2a9d0201e7525
+check "Cover service build" matches /usr/local/sbin/cosmo-cover 6ac30447bdf535aab41fbeac07e6161deccd05e16d312a04e5d56a04aa46ff39
 check "Sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-cover-sleep 7c32ddaee5c1e28301b948df398ee3d7d0937d93134758a163e11536cea08bba
 check "Wi-Fi sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-wifi-sleep 564723fabf0d8d80d814d18fbc796861b451163418414a256272e120a78c541b
 check "Ethernet gadget sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-gadget-sleep 802a5834e10b87e168643c02a50cd475bb4dc3811bd1698d5bfd65b506427222
@@ -112,6 +114,9 @@ trial=$(bundle trial check)
 stock=$(bundle stock stock)/stock
 check "Original Linux image" matches "$boot/previous.img" 0293787165ae6b819efb99ee8f19c1fe68dc92d20e0850af556c8453f84d818d
 check "Installed Linux image copy" matches "$boot/candidate.img" c7fff997dfb9058d4489188650d9e94b3d556aee11cf539c8a6b7febc362211f
+calls=$(bundle calls calls)
+check "Cover call image" matches "$calls/orbit-calls.bin" d7a58088c2e856cf56c56c49c17d5949edeec117a9e013978783c850dff0f9c3
+check "Cover call trial helper" matches "$calls/stm32/reference_trial.py" a3a73355dc6cb387e02a3e5538b7f8f91adfb0b34bd7405b14e47e7ac976b7a3
 companions=$(bundle companions companions)
 check "Companion image copy" matches "$companions/orbit-companions.bin" b81600f0dd1633c771bcf657a1e1e2307f181ff0e97cfb9e5cbf69d3f0d2e48f
 check "Companion trial helper" matches "$companions/stm32/reference_trial.py" eaf54e626998d0ccf2e0400796224d16759d345e24eec3075ad91d4061966f45

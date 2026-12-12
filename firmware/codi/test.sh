@@ -2,13 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp"/{supervisor,route,replay,normal,portrait,normal.raw,portrait.raw}; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp"/{supervisor,route,calls,replay,normal,portrait,normal.raw,portrait.raw}; rmdir "$tmp"' EXIT
 cc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -Itests tests/supervisor.c -o "$tmp/supervisor"
 "$tmp/supervisor"
 "$tmp/supervisor" watchdog
 cc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -Itests tests/route.c -o "$tmp/route"
 "$tmp/route"
 cc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DCODI_PORTRAIT -Itests -I. tests/replay.c codi.c -o "$tmp/replay"
+cc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -DCODI_PORTRAIT -Itests -I. tests/calls.c codi.c -o "$tmp/calls"
+"$tmp/calls"
 python3 -B tests/test_transport.py
 python3 -B tests/test_iap.py
 python3 tests/frames.py | "$tmp/replay"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Cosmarchy experimental phone signaling
+Conflicts=sleep.target
+Before=sleep.target
+
+[Service]
+Type=exec
+RuntimeDirectory=cosmarchy-phone-%i
+ExecStart=/usr/bin/python3 -I -B /var/lib/cosmarchy/md1/phone.py run %i
+ExecStopPost=/usr/bin/python3 -I -B /var/lib/cosmarchy/md1/phone.py cleanup %i
+TimeoutStopSec=120
+Restart=no

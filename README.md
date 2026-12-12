@@ -86,9 +86,22 @@ The experiment uses [Yang’s MD1 driver](https://github.com/yangzepa/cosmo-linu
 
 </details>
 
+### Phone
+
+The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) supports touch and keyboard dialing. An outgoing test reached the connected state. Voice audio is unavailable. With Linux awake and Phone running, the new cover application can send answer, end and decline gestures. These passed an offline simulation on the physical cover.
+
+<details>
+<summary>See the dialer and incoming call screen</summary>
+
+![Phone keypad and offline status](docs/images/phone.png)
+
+![Cover preview with double-tap to answer and hold to decline](docs/images/cover-incoming.png)
+
+</details>
+
 ## Remaining Linux limitations
 
-- The modem supports offline physical SIM and eSIM inventory on this unit. An activated Lucky Mobile physical SIM passed a brief desktop HTTPS test with Wi-Fi disabled. Sustained use, other carriers, calls, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
+- The modem supports offline physical SIM and eSIM inventory on this unit. An activated Lucky Mobile physical SIM passed a brief desktop HTTPS test with Wi-Fi disabled. Sustained use, other carriers, incoming network calls, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
 - No GPS, rear camera, NFC or fingerprint reader.
 - Wi-Fi is off during sleep and no WPA3-only networks.
 

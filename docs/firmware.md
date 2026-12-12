@@ -56,7 +56,7 @@ On 11 December the owner authorized one observation with an unactivated physical
 
 The five-second wait for the final flight-mode response timed out. The separate shutdown path ran and the kernel logged a requested power-off. The observation unit exited with an error after 32.7 seconds total. MD1 returned to idle, both data flags were disabled, the AT port disappeared and all six calibration checksums matched. A subsequent normal offline physical SIM check independently confirmed flight mode, SIM readiness, unchanged calibration and idle shutdown. This was a separate modem start. The original transition to flight mode remains unconfirmed.
 
-Keep the lid open during diagnostics. The helper inhibits sleep and refuses a busy modem. It is incompatible with a concurrent ModemManager session. Calls, texts, IMS, emergency calling and profile provisioning remain unverified. Do not rely on this build for phone service.
+Keep the lid open during diagnostics. The helper inhibits sleep and refuses a busy modem. It is incompatible with a concurrent ModemManager session. Two-way voice audio, texts, IMS, emergency calling and profile provisioning remain unverified. Do not rely on this build for phone service.
 
 ## Experimental mobile data
 
@@ -194,3 +194,27 @@ Astro Cat. The final choice was Cosmorca in Auto, retained after shell reload.
 The controller reports its selected character over UART. Physical brightness
 and touch response require a visual check. The reference smoke test now checks
 the live selection, both image backups, and the cover control and service hashes.
+
+## Phone and cover controls
+
+Open **Quick Settings → Phone**. Tap **Start phone** to put the physical SIM online. This is a separate mode from mobile data. Stop either one before starting the other. Enter a number with the keyboard or keypad, then tap **Call** and confirm. The Lucky key only fills the number. **Off** stops the phone service. A registered phone can receive calls while Linux is awake. Suspending shuts it down.
+
+The experimental interface supports call signaling only. Microphone and earpiece audio are unavailable. There is no emergency calling, caller ID display or verified wake on incoming calls. Do not rely on this build for telephone service.
+
+A single outgoing test to Lucky Mobile’s automated line on 12 December went from ready to dialing to active for three seconds and then ended. The worker returned to flight mode, six calibration hashes matched and MD1 reached idle. No speech was captured or played. This test did not establish VoLTE or two-way audio.
+
+The right toolbar uses the user executable `cosmo-phone` and the systemd template `cosmarchy-phone@.service`. The worker `phone.py` lives beside the updated cellular helper in the root-only MD1 directory. Phone mode keeps the network interface down in a private namespace. The UI sends digits on standard input and a per-user local socket. The status file contains only the call phase and elapsed time. A short-lived token binds each cover gesture to the displayed state. The listener only accepts answer and end from the cover.
+
+### In Orbit call screen
+
+The supervised flash replaced only the internal CODI application with the 27,512-byte build `d7a58088c2e856cf56c56c49c17d5949edeec117a9e013978783c850dff0f9c3`. The bootloader acknowledged 27 blocks and reported successful programming. Both startup checks returned a responsive link, the selected companion and call support. The device audit checks the archived candidate and live capability. There was no flash readback.
+
+Double-tap to answer an incoming call. Hold continuously for 1.2 seconds to decline or hang up. Lift your finger between actions. A short tap alone has no effect. The screen returns to its usual policy when the call ends or the host stops refreshing it.
+
+With the lid closed and external power connected, a simulated incoming call on the physical cover produced Answer, then End 32 seconds later. The second incoming simulation produced Decline. The modem stayed off throughout. A real incoming network call has not been verified. To rehearse with the phone and data services off, use the following from the checkout on the matching reference device.
+
+```sh
+sudo systemd-run --collect --unit=cosmarchy-call-demo \
+  -p RuntimeDirectory=cosmarchy-phone-demo -p RuntimeDirectoryMode=0700 \
+  -p RuntimeMaxSec=400s /usr/bin/python3 -I -B "$PWD/services/device/tests/cover-call-demo.py"
+```

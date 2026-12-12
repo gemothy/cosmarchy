@@ -51,6 +51,47 @@ Panel {
   property string radioTask: ""
   property string simReport: "Tap to check"
   property string esimReport: "Tap to check"
+  property var line: ({phase: "off"})
+  readonly property bool phoneOn: line.phase !== "off" && line.phase !== "error"
+  property string phoneNext: ""
+  function phoneAction(action, digits) {
+    if (action==="start" && (cell.running || radioTask!=="")) return
+    if (phoneProc.running) {
+      if (action==="end" || action==="stop") phoneNext=action
+      return
+    }
+    phoneProc.digits = digits || ""
+    phoneProc.command = ["cosmo-phone", action]
+    phoneProc.running = true
+  }
+  Process {
+    id: phoneProc
+    property string digits: ""
+    stdinEnabled: true
+    onStarted: if (digits) { write(digits+"\n"); digits="" }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var next
+        try { next = JSON.parse(text) } catch(e) { next = {phase:"error"} }
+        var alert = next.phase==="incoming" && root.line.phase!=="incoming"
+        root.line=next
+        if (alert) { root.open(); root.openPage("phone") }
+      }
+    }
+    onExited: if (root.phoneNext) {
+      var action=root.phoneNext
+      root.phoneNext=""
+      Qt.callLater(function(){root.phoneAction(action)})
+    }
+  }
+  Timer {
+    repeat: true
+    interval: root.phoneOn ? 700 : 3000
+    running: root.phoneOn || (root.opened && (root.page==="main" || root.page==="phone"))
+    onTriggered: root.phoneAction("status")
+  }
+  Component.onCompleted: phoneAction("status")
   property string nextCover: ""
   function coverAction(action) {
     if (coverProc.running) {
@@ -63,6 +104,7 @@ Panel {
   property var cell: ({available:false, running:false, label:"Offline checks"})
   property bool confirmData: false
   function dataAction(action) {
+    if (phoneOn && action === "start") return
     if (cellProc.running || (action !== "status" && radioTask !== "")) return
     confirmData = false
     cellProc.command = ["cosmo-device-status", "cellular", action]
@@ -86,7 +128,7 @@ Panel {
   Timer { interval: 8000; running: root.confirmData; onTriggered: root.confirmData = false }
   onPageChanged: confirmData = false
   function checkRadio(which) {
-    if (cell.running || cellProc.running || radioTask !== "" || radioProc.running) return
+    if (phoneOn || cell.running || cellProc.running || radioTask !== "" || radioProc.running) return
     radioTask = which
     radioProc.command = ["cosmo-toggles", "inventory", which]
     radioProc.running = true
@@ -130,6 +172,7 @@ Panel {
   IpcHandler {
     target: "cosmo.device"
     function cover(): void { root.open(); root.openPage("cover") }
+    function phone(): void { root.open(); root.openPage("phone") }
     function sims(): void { root.open(); root.openPage("sims") }
   }
 
@@ -237,6 +280,7 @@ Panel {
   }
   function openPage(p) {
     root.page = p
+    if (p==="phone") { root.phoneAction("status"); root.dataAction("status") }
     if (p === "bt") {
       root.btRefresh()
       if (root.state.bluetooth === true) root.btScan()
@@ -505,6 +549,20 @@ Panel {
       onCloseRequested: root.page !== "main" ? (root.page = "main") : root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
+      onTextKey: function(t) { if (root.page==="phone") phoneView.enter(t) }
+      onDeleteRequested: if (root.page==="phone") phoneView.enter("erase")
+      PhoneView {
+        id: phoneView
+        anchors.fill: parent
+        visible: root.page==="phone"
+        fg: root.fg; bg: root.bg; accent: root.accent; family: root.fontFamily
+        session: root.line
+        companion: root.cover.companion || "cosmorca"
+        modemBusy: !!root.cell.running || root.radioTask!==""
+        onAction: function(name,digits) { root.phoneAction(name,digits) }
+        onBack: root.page="main"
+      }
+
       // ------------------------------------------------ main page
       Column {
         id: mainPage
@@ -532,6 +590,7 @@ Panel {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             spacing: root.gap
+            PillButton { icon: "󰏲"; label: root.phoneOn ? phoneView.title : "Phone"; onTapped: root.openPage("phone") }
             PillButton { icon: "󰄀"; label: "Screenshot"; onTapped: root.runAction("omarchy capture screenshot") }
             PillButton { icon: "󰌾"; label: "Lock"; onTapped: root.runAction("omarchy system lock") }
           }
@@ -657,6 +716,7 @@ Panel {
               text: devicePage.isCover ? (root.cover.policy === "off" ? "Tap Wake to return to Auto. Your companion will appear on wake." :
                     root.cover.policy === "on" ? "The cover stays on until you close the lid or choose Auto." :
                     "Auto stays on while charging and sleeps after 30 seconds on battery.") :
+                    root.phoneOn ? "Turn off Phone to use mobile data or check SIMs." :
                     root.cell.running ? "Wi-Fi takes priority. Data stops before sleep. MB counts this session." :
                     root.cell.available && !root.radioTask ? "Lucky Mobile · physical SIM. Apps can use paid data when Wi-Fi drops." :
                     "Checks temporarily power the modem in flight mode. Profiles stay unchanged."
@@ -667,7 +727,7 @@ Panel {
         Tile {
           width: parent.width
           visible: !devicePage.isCover && !!root.cell.available
-          enabled: root.radioTask === "" && !cellProc.running && !root.cell.stopping
+          enabled: !root.phoneOn && root.radioTask === "" && !cellProc.running && !root.cell.stopping
           opacity: enabled ? 1 : 0.6
           icon: "󰢾"
           label: root.cell.running ? "Turn off mobile data" :
@@ -706,7 +766,7 @@ Panel {
                     root.cover.on ? "Syncing…" : "Selected · on wake") :
                     root.radioTask === modelData.key ? "Checking…" : modelData.hint
               on: devicePage.isCover ? (root.cover.policy === modelData.key || root.cover.companion === modelData.key) : root.radioTask === modelData.key
-              enabled: devicePage.isCover ? root.cover.available === true : root.radioTask === "" && !root.cell.running && !root.confirmData
+              enabled: devicePage.isCover ? root.cover.available === true : !root.phoneOn && root.radioTask === "" && !root.cell.running && !root.confirmData
               opacity: enabled || on ? 1 : 0.6
               onTapped: {
                 if (devicePage.isCover) root.coverAction(modelData.key)

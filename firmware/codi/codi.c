@@ -216,3 +216,32 @@ void render(uint16_t *pixels,const Status *s,int scene,unsigned tick){
  label(200,181,scene==CHARGE?"CHARGING":scene==MESSAGE?"NEW MESSAGE":scene==SLEEP?"GOOD NIGHT":"IN ORBIT",3,accent);
  for(int i=0;i<9;i++){int a=scene==SLEEP?3:12+wave(t*2+i*4,9);box(440+9*i,202-a,6,a,i<6?accent:violet);}
 }
+
+// 1 incoming, 2 connected, 3 outgoing. No numbers cross the UART.
+void render_call(uint16_t *pixels,const Status *s,unsigned phase,unsigned seconds,unsigned tick,unsigned hold){
+ int t=tick%60000;
+ render(pixels,s,IDLE,t);
+ box(190,0,346,240,ink);
+ label(207,21,"COSMARCHY",3,lilac);
+ for(int i=0;i<5;i++) {
+   int h=10+wave(t/2+4*i,8);
+   box(462+i*10,35-h,6,h,cyan);
+ }
+ if(phase==1){
+   label(207,59,"INCOMING",6,white);
+   roundbox(202,119,319,48,12,mint);
+   label(214,134,"TAP TWICE",3,ink);
+   label(401,134,"ANSWER",3,ink);
+ }else if(phase==2){
+   unsigned m=(seconds/60)%100,n=seconds%60;
+   char elapsed[]={'0'+m/10,'0'+m%10,':','0'+n/10,'0'+n%10,0};
+   label(207,57,"CONNECTED",3,mint);
+   label(206,95,elapsed,9,white);
+ }else{
+   label(207,85,"DIALING",7,white);
+ }
+ roundbox(202,177,319,48,12,coral);
+ label(214,191,"HOLD",3,ink);
+ label(phase==1?382:452,191,phase==1?"DECLINE":"END",3,ink);
+ box(208,229,306*(hold>1200?1200:hold)/1200,5,white);
+}

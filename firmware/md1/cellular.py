@@ -204,7 +204,7 @@ def connect(at, isolated):
                 run('ip', 'netns', 'del', ns)
 
 
-def session(before, isolated):
+def session(before, isolated, on_ready=None):
     # The file server can write to this copy only. Discard attach settings on exit.
     with tempfile.TemporaryDirectory(prefix='md1-', dir=runtime) as tmp:
         original = hw.g['FSDATA']
@@ -220,7 +220,7 @@ def session(before, isolated):
                 marker.touch(mode=0o600)
                 marker.write_text(json.dumps(dict(token=token, sums=before)))
                 marker.replace(owner)
-            hw.inspect_cards(False, before, lambda at: connect(at, isolated))
+            hw.inspect_cards(False, before, on_ready or (lambda at: connect(at, isolated)))
             if not isolated:
                 owner.unlink()
         finally:

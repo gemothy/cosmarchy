@@ -1,0 +1,34 @@
+#!/usr/bin/python3 -I
+"""Local control for the current user's phone. Never pass numbers via argv."""
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+
+uid=os.getuid()
+directory=Path(f'/run/cosmarchy-phone-{uid}')
+unit=f'cosmarchy-phone@{uid}.service'
+action=sys.argv[1]
+try:
+    if action in ('start','stop'):
+        subprocess.run(['sudo','-n','systemctl','--no-block',action,unit],
+                       check=True,capture_output=True,timeout=5)
+    elif action in ('dial','answer','end'):
+        data=action if action!='dial' else 'dial '+sys.stdin.readline(32).strip()
+        with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as sock:
+            sock.settimeout(1)
+            sock.sendto(data.encode(),str(directory/'control'))
+    elif action!='status':
+        raise ValueError()
+    if (directory/'status').is_file():
+        print((directory/'status').read_text())
+    else:
+        result=subprocess.run(['systemctl','show','-p','ActiveState','--value',unit],
+                              capture_output=True,text=True,timeout=3)
+        phase={'active':'starting','activating':'starting','deactivating':'stopping',
+               'failed':'error'}.get(result.stdout.strip(),'off')
+        print(json.dumps(dict(phase=phase)))
+except (OSError,ValueError,subprocess.SubprocessError):
+    print(json.dumps(dict(phase='error')))

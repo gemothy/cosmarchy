@@ -53,3 +53,4 @@ int main(void) {
     assert(draws > 100 && checks > 100);
     printf("%u timing checks, %u frames presented\n",checks,draws);
 }
+void call_action(uint32_t token, uint8_t action) { (void)token; (void)action; assert(0); }

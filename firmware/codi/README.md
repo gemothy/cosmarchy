@@ -95,3 +95,11 @@ The service saves the selection in `/var/lib/cosmarchy/cover/companion` and
 replays it on wake. A dark cover stays dark. Cosmorca is the default when no valid selection is saved. An explicit Astro Cat choice survives restarts.
 Older controllers keep their original controls with switching disabled.
 The reference recovery bundle is specific to the tested device.
+
+## Call overlay
+
+The call build advertises command 0x43414c4c with the two bytes V1 on display refresh. Only after that handshake does the Linux cover daemon send seven-byte session 1 updates. The first byte selects idle (0), incoming (1), connected (2) or outgoing (3). A big-endian 32-bit nonzero state token and 16-bit elapsed seconds follow. A zero state clears the overlay. The normal cover timeout continues underneath it.
+
+The screen sends back the current token and an action byte, 1 for answer or 2 for decline or end. Both the host and phone worker check the token. A held contact at transition must release before input is armed. Two short taps answer an incoming call. A continuous 1.2-second hold declines or ends. Gestures are sent once per state, and an overlay with no update expires after four seconds. No number or caller identity goes to the controller.
+
+See [hardware verification and limits](../../docs/firmware.md#phone-and-cover-controls).

@@ -12,6 +12,36 @@ static uint16_t *next;
 static bool local_wake, key_raw, key_stable, armed;
 static uint32_t key_since;
 
+static uint32_t call_token, call_at, down_at, tapped_at;
+static unsigned call_phase, seconds;
+static bool released, tap, sent, tracking;
+
+static void call_touch(bool down, uint32_t now)
+{
+    if (sent) return;
+    if (!released) { released = !down; return; }
+    if (tap && now-tapped_at > 650) tap=false;
+    if (down && !tracking) {
+        tracking=true;
+        down_at=now;
+    }
+    if (down && now-down_at >= 1200) {
+        call_action(call_token,2);
+        sent=true;
+    } else if (!down && tracking) {
+        tracking=false;
+        if (call_phase==1 && now-down_at >= 40 && now-down_at <= 350) {
+            if (tap && now-tapped_at >= 100) {
+                call_action(call_token,1);
+                sent=true;
+            } else {
+                tapped_at=now;
+                tap=true;
+            }
+        } else tap=false;
+    }
+}
+
 // The host owns open-lid buttons. Only a closed-lid v2/v3 reply delegates wake.
 static void poll_key(uint32_t now)
 {
@@ -61,7 +91,19 @@ void ui_packet(const uint8_t *frame, unsigned len)
     }
     if (word(frame) != 0x58215821 || word(frame+4) != len || word(frame+12) != 1) return;
     uint32_t cmd = word(frame+8);
-    if (cmd == 131 && len == 20) {
+    if (cmd == 0x43414c4c && len==23 && frame[16]<=3) {
+        unsigned phase=frame[16];
+        uint32_t token=word(frame+17);
+        if (phase && !token) return;
+        if (phase != call_phase || token != call_token) {
+            released=tap=tracking=sent=alert=false;
+            was_down=true;
+        }
+        call_phase=phase;
+        call_token=token;
+        seconds=(frame[21]<<8)|frame[22];
+        call_at=now;
+    } else if (cmd == 131 && len == 20) {
         uint32_t ms = word(frame+16);
         if (ms >= 3000 && ms <= 60000) timeout_ms = default_ms = ms;
     } else if (cmd == 0x434f4449 && ((len == 27 && frame[20] == 2) ||
@@ -101,10 +143,13 @@ void ui_poll(void)
     }
     if (visible && now - lit_at >= timeout_ms) visible = alert = false;
     if (local_wake) poll_key(now);
-    if (visible && touch_enabled && now - last_touch >= 25) {
+    if (call_phase && now-call_at >= 4000) call_phase=0;
+    bool show = visible || call_phase;
+    if (show && touch_enabled && now - last_touch >= 25) {
         uint16_t x, y;
         bool down = touch_read(&x, &y);
-        if (down && !was_down && visible) {
+        if (call_phase) call_touch(down,now);
+        else if (down && !was_down && visible) {
             alert_at = now;
             alert = true;
         }
@@ -112,7 +157,7 @@ void ui_poll(void)
         last_touch = now;
     }
     if (panel_refresh_busy()) return;
-    if (!visible || !synced) {
+    if (!show || !synced) {
         if (lit) {
             panel_set_brightness(0);
             display_enable(false);
@@ -125,7 +170,9 @@ void ui_poll(void)
     last_frame = now;
     if (alert && now - alert_at >= 2400) alert = false;
     int scene = (timeout_ms - (now - lit_at) <= 2500) ? SLEEP : alert ? MESSAGE : host.charging ? CHARGE : IDLE;
-    render(next, &host, scene, ((now-animation_at)%2500000u)*24/1000);
+    if (call_phase)
+        render_call(next,&host,call_phase,seconds,now/42,tracking ? now-down_at : 0);
+    else render(next, &host, scene, ((now-animation_at)%2500000u)*24/1000);
     if (!lit) {
         display_enable(true);
         panel_set_brightness(0x60);

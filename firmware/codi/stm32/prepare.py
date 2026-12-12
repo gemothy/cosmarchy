@@ -25,12 +25,20 @@ edit('src/panel.c','if (HAL_DSI_Refresh(&hdsi) != HAL_OK)\n\t\trefresh_busy = fa
      'if (HAL_DSI_Refresh(&hdsi) != HAL_OK)\n\t\tfatal();')
 edit('Makefile','stm32l4xx_hal_uart.c','stm32l4xx_hal_iwdg.c stm32l4xx_hal_uart.c')
 edit('inc/board.h','void link_init(void);',
-     'void link_init(void);\nvoid link_announce(void);\nvoid supervisor_capture(void);\n'
+     'void link_init(void);\nvoid call_action(uint32_t, uint8_t);\nvoid link_announce(void);\nvoid supervisor_capture(void);\n'
      'void supervisor_start(void);\nbool supervisor_degraded(void);\nvoid supervisor_poll(void);\nvoid display_enable(bool);')
 edit('inc/board.h','void ui_bench_start(uint32_t seconds);','uint8_t ui_companion(void);\nvoid ui_packet(const uint8_t *, unsigned);\nvoid ui_poll(void);\nvoid key_init(void);\nbool key_pressed(void);\nvoid route_packet(uint32_t, const uint8_t *, uint32_t);')
 p=root/'src/link.c'
 s=p.read_text()
-s=s[:s.index('static void handle(')]+'''void link_announce(void)
+s=s[:s.index('static void handle(')]+'''void call_action(uint32_t token, uint8_t action)
+{
+    uint8_t ack[5];
+    put32(ack,token);
+    ack[4]=action;
+    send(0x43414c4c,ack,sizeof(ack));
+}
+
+void link_announce(void)
 {
     send_string(2,supervisor_degraded() ? "CODI:Cosmarchy-safe" : "CODI:Cosmarchy-dev");
 }
@@ -52,6 +60,7 @@ static void handle(uint32_t cmd, const uint8_t *payload, uint32_t len)
             get32(payload) == 1 && get32(payload+4) == 0 && get32(payload+8) == 1) {
             static const uint8_t orbit[] = {'O','R','B','T',3};
             send(130,NULL,0);
+            send(0x43414c4c,(const uint8_t *)"V1",2);
             send(0x434f4449,orbit,sizeof(orbit));
 
             send(7,NULL,0);

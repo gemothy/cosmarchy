@@ -12,3 +12,4 @@ bool touch_read(uint16_t *, uint16_t *);
 void key_init(void);
 bool key_pressed(void);
 void display_enable(bool);
+void call_action(uint32_t, uint8_t);
