@@ -14,6 +14,13 @@ cp "$src"/{Makefile,cosmo_gnss.c} "$out/receiver/"
 export ARCH=arm64 LOCALVERSION=
 # Keep absolute checkout paths out of debug records, __FILE__ and module IDs.
 export KCFLAGS="${KCFLAGS:-} -ffile-prefix-map=$out=/cosmarchy-gnss -ffile-prefix-map=$kernel=/linux-6.18.58"
+case "${3:-}" in
+    --antenna)
+        (cd "$out/common/common_main" && sha256sum -c "$src/antenna.sha256")
+        patch --batch --fuzz=0 -d "$out/common/common_main" -p1 < "$src/antenna.patch" ;;
+    "") ;;
+    *) exit 2 ;;
+esac
 make -s -C "$kernel" M="$out/common" clean
 grep -q 'defined(CONFIG_MTK_COMBO_GPS)' "$out/common/common_main/core/include/wmt_func.h"
 cat >> "$out/common/Kbuild" <<'MAKE'

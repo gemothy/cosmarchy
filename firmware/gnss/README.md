@@ -29,3 +29,22 @@ The second argument must be a new directory. The script builds outside the origi
 A supervised trial needs a working left USB link, the original WMT module and recovery access. Changing WMT interrupts Wi-Fi and Bluetooth. Do not replace the installed driver or force a module unload. First verify the receiver with a temporary build, then restore normal wireless operation and check both radios. A hang may require a physical reboot.
 
 The adapter exposes /dev/cosmo-gnss only when loaded. This avoids gpsd auto-opening a GNSS class device before the protocol is identified. The probe briefly permits a single privileged open, then closes access again. It reads in memory, counts checksum-valid NMEA sentence types, malformed checksums and candidate binary sync words, then closes the device to shut down GPS. It never prints coordinates, raw frames or satellite IDs. A sync pattern alone cannot identify the protocol. A receiver fix flag is not a test of location accuracy. No GPS transmit, calibration or proprietary initialization sequence is implemented.
+
+## Antenna experiment for the NT36672 board
+
+The [stock board tree](https://github.com/planet-community/android_kernel_planetcom_mt6771/blob/5ba79b000e56509dae238a647114ebbe1e32e3a2/arch/arm64/boot/dts/mediatek/k71v1_64_bsp.dts) and the phone's bootloader overlay under `mtk-lk-sink/pio` both identify GPIO155, low at initialization, high for GPS and low afterward. The active `consys@18070000` only has on/off states, and GPIO155 was unclaimed. The installed WMT configuration selects host control. The existing driver treats absent antenna states as success, so a successful channel open alone cannot prove antenna power.
+
+The optional experiment below builds an **offline pair**. It targets the standard NT36672 tree only. Do not flash its build products. No boot image, bootloader overlay validation or hardware test is included.
+
+```sh
+bash firmware/gnss/antenna.sh /linux-6.18.58 /tmp/cosmo-gps-antenna
+```
+
+The script checks the compiled pin groups against a fresh baseline. Shared chip power transitions select on/off with the amplifier low. GPS selects on-gps with the amplifier high, then on with it low. Separate states prevent a GPS shutdown from disconnecting the Wi-Fi and Bluetooth bus or a chip shutdown from reselecting the active bus. The pinned WMT patch checks pinctrl errors and requests antenna shutdown on a failed GPS start. Build outputs include the following SHA-256 digests on the reference builder.
+
+| Artifact | SHA-256 |
+|---|---|
+| antenna.dtb | 9024f224b6700d19576ba378090297cf7fd0bce0bb512e3a3821be9bc2668a72 |
+| modules/common/wmt_drv.ko | deb8648f13c95d5330fcb07bd62c1bdbdbed8c3145a6337ba183b8b151d0f4f7 |
+
+Keep the first temporary transport trial separate. The antenna variant requires its matching tree and a supervised boot with recovery available. Before considering it for release, verify amplifier shutdown, Wi-Fi and Bluetooth coexistence, suspend and resume, receiver protocol and a valid outdoor fix.
