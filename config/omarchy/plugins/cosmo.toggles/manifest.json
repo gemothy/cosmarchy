@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "cosmo.toggles",
+  "name": "Quick toggles",
+  "version": "1.0.0",
+  "author": "cosmo",
+  "description": "Always-there quick toggles: Tailscale, Wi-Fi, Do Not Disturb, night light, stay awake, dictation, keyboard light",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Panel.qml" },
+  "barWidget": {
+    "displayName": "Quick toggles",
+    "description": "Popup grid of quick toggles",
+    "category": "System",
+    "allowMultiple": false
+  }
+}

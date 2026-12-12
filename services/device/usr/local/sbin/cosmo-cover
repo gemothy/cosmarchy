@@ -1,0 +1,625 @@
+#!/usr/bin/env python3
+"""cosmo-cover: drive the Cosmo Communicator outside (CoDi) display.
+
+Talks the stock CoDi framed protocol on /dev/ttyS1 (from Planet's codi-app):
+  58 21 58 21 | u32 len | u32 cmd | u32 session | args   (big-endian)
+Supports closed-lid wake and open-lid charging mode. Answers the
+MCU's status requests with live data. Needs root (ttyS1, input devices).
+"""
+from pathlib import Path
+import socket, pwd, re
+import datetime, fcntl, glob, os, select, struct, subprocess, sys, termios, time
+
+COMPANIONS = ('cat', 'cosmorca')  # Wire IDs 0 and 1, independent of the default.
+DEFAULT_COMPANION = 'cosmorca'
+CHOICE = Path('/var/lib/cosmarchy/cover/companion')
+
+
+def load_choice():
+    try:
+        name = CHOICE.read_text(encoding='ascii').strip()
+        if name in COMPANIONS:
+            return name
+    except (OSError, UnicodeError):
+        pass
+    return DEFAULT_COMPANION
+
+
+def save_choice(name):
+    if name not in COMPANIONS:
+        raise ValueError(name)
+    CHOICE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = CHOICE.with_suffix('.new')
+    tmp.write_text(name + '\n', encoding='ascii')
+    tmp.replace(CHOICE)
+
+
+TTY = "/dev/ttyS1"
+SLEEPFLAG = "/run/cosmo-cover.sleeping"
+RECOVER = "/usr/local/sbin/uart1-xoff-recover"
+BUSYFLAG = "/run/cosmo-cover.busy"
+HDR = bytes.fromhex("58215821")
+FUSB = "/sys/bus/i2c/devices/3-0025"
+EV_SW, SW_LID = 5, 0
+EV_KEY, KEY_PROG1, KEY_PROG3 = 1, 148, 202
+EVIOCGSW8 = (2 << 30) | (8 << 16) | (ord("E") << 8) | 0x1B
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def u16(v): return struct.pack(">H", int(v))
+def u32(v): return struct.pack(">I", int(v))
+def s(v): b = v.encode(); return u32(len(b)) + b
+
+
+def rd(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+# ---------- live system status ----------
+def battery():
+    for d in glob.glob("/sys/class/power_supply/*"):
+        if rd(d + "/type") == "Battery" and rd(d + "/capacity"):
+            return int(rd(d + "/capacity")), rd(d + "/status")
+    return 100, "Unknown"
+
+
+def wifi():
+    for d in glob.glob("/sys/class/net/*/wireless"):
+        dev = d.split("/")[-2]
+        if rd(f"/sys/class/net/{dev}/operstate") != "up":
+            continue
+        for line in rd("/proc/net/wireless").splitlines()[2:]:
+            if line.split(":")[0].strip() == dev:
+                q = float(line.split()[2].rstrip("."))
+                return 1, max(0, min(100, int(q * 100 / 70)))
+        return 1, 100
+    return 0, 0
+
+
+def bluetooth():
+    for d in glob.glob("/sys/class/rfkill/rfkill*"):
+        if rd(d + "/type") == "bluetooth":
+            return 0 if rd(d + "/soft") == "1" or rd(d + "/hard") == "1" else 1
+    return 0
+
+
+def powersaver():
+    try:
+        out = subprocess.run(["powerprofilesctl", "get"], capture_output=True,
+                             text=True, timeout=2).stdout.strip()
+        return 1 if out == "power-saver" else 0
+    except Exception:
+        return 0
+
+
+def flight():
+    states = [rd(d + "/soft") for d in glob.glob("/sys/class/rfkill/rfkill*")]
+    return 1 if states and all(x == "1" for x in states) else 0
+
+
+# ---------- serial ----------
+class Codi:
+    timeout_ms = 30000
+    off_at = None
+    restarted = False
+    lid_closed = False
+    port = "unknown"
+    companion = DEFAULT_COMPANION
+    reported = 'unknown'
+    selectable = False
+    orbit_reply = None
+    wake_started = None
+    firmware = "unknown"
+    resource = "unknown"
+    def __init__(self):
+        self.fd = os.open(TTY, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        # The port stays open for the daemon's lifetime: every open/close runs the
+        # 8250 core's ST16650V2 sleep code, which mangles the MTK UART's EFR so a
+        # received 0x00 can latch XOFF and freeze TX.
+        a = termios.tcgetattr(self.fd)
+        a[0] = 0; a[1] = 0; a[3] = 0
+        a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[6][termios.VMIN] = 0; a[6][termios.VTIME] = 0
+        for baud in (termios.B9600, termios.B115200):  # force a full set_termios
+            a[4] = a[5] = baud
+            termios.tcsetattr(self.fd, termios.TCSANOW, a)
+        self.recover()
+        termios.tcflush(self.fd, termios.TCIOFLUSH)
+        self.buf = b""
+        self.last_rx = 0.0
+
+    def recover(self):
+        r = subprocess.run([RECOVER], capture_output=True, text=True)
+        log(r.stdout.strip() or r.stderr.strip())
+
+    def drained(self, timeout=0.5):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            q = struct.unpack("i", fcntl.ioctl(self.fd, termios.TIOCOUTQ, b"\0" * 4))[0]
+            if q == 0:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def send(self, cmd, args=b""):
+        # Never transmit while the system is going to sleep: a UART DMA
+        # transfer cut off by suspend wedges ttyS1 until reboot.
+        if os.path.exists(SLEEPFLAG):
+            return
+        pkt = HDR + struct.pack(">III", 16 + len(args), cmd, 1) + args
+        pending = memoryview(pkt)
+        for attempt in (1, 2):
+            deadline = time.monotonic() + 0.5
+            while pending and time.monotonic() < deadline:
+                if os.path.exists(SLEEPFLAG):
+                    return False
+                try:
+                    count = os.write(self.fd, pending)
+                except BlockingIOError:
+                    count = 0
+                if count:
+                    pending = pending[count:]
+                else:
+                    select.select([], [self.fd], [], 0.01)
+            if not pending and self.drained():
+                return True
+            if os.path.exists(SLEEPFLAG):
+                return False
+            log(f"TX stalled on cmd {cmd}, recovering (attempt {attempt})")
+            self.recover()
+            pending = memoryview(pkt)
+        log(f"cmd {cmd} dropped")
+        return False
+
+    def frames(self):
+        try:
+            data = os.read(self.fd, 4096)
+        except BlockingIOError:
+            data = b""
+        if data:
+            self.buf += data
+        while True:
+            i = self.buf.find(HDR)
+            if i < 0:
+                self.buf = self.buf[-3:]
+                return
+            self.buf = self.buf[i:]
+            if len(self.buf) < 8:
+                return
+            n = struct.unpack(">I", self.buf[4:8])[0]
+            if n < 16 or n > 4096:
+                self.buf = self.buf[4:]
+                continue
+            if len(self.buf) < n:
+                return
+            f, self.buf = self.buf[:n], self.buf[n:]
+            cmd = struct.unpack(">I", f[8:12])[0]
+            self.last_rx = time.monotonic()
+            yield cmd, f[16:]
+
+    # replies (codi-app's CodiFunctions semantics, with real data)
+    def time(self):
+        n = datetime.datetime.now()
+        self.send(8, b"".join(u32(x) for x in
+                  (n.day, n.month - 1, n.year, n.hour, n.minute, n.second, 0)))
+
+    def battery(self):
+        self.send(42, u16(battery()[0]))
+
+    def push_all(self):
+        self.time(); self.battery()
+        on, sig = wifi()
+        self.send(19, u16(on) + u32(sig))
+        self.send(22, u16(bluetooth()))
+        self.send(25, u16(powersaver()))
+        self.send(28, u16(flight()))
+
+    def handle(self, cmd, payload=b""):
+        if cmd == 2:
+            # Stock responses can contain both app and asset version strings.
+            if not 5 <= len(payload) <= 100:
+                return
+            raw = payload[4:]
+            if payload[:4] not in (u32(len(raw)),u32(len(raw.rstrip(b"\0")))):
+                return
+            name = raw.rstrip(b"\0")
+            app = re.match(rb"CODI:(V[0-9]+(?:\.[0-9]+){3})(?![0-9.])",name)
+            resource = re.search(rb"R[0-9]+(?:\.[0-9]+){3}(?![0-9.])",name)
+            if app:
+                self.firmware = app[1].decode("ascii")
+                self.resource = resource[0].decode("ascii") if resource else "unknown"
+            elif name in (b"CODI:Cosmarchy-dev", b"CODI:Cosmarchy-safe"):
+                self.firmware, self.resource = name[5:].decode("ascii"), "none"
+                # The controller also announces on reboot. Its switch state was lost.
+                self.port = "unknown"
+                self.reported = 'unknown'
+                self.selectable = False
+                self.restarted = True
+            return
+        # Only In Orbit requests this extension. Keep stock cmd 42 unchanged.
+        if cmd == 0x434F4449:
+            if payload in (b"PET\x00", b"PET\x01") and self.selectable:
+                self.reported = COMPANIONS[payload[-1]]
+                if self.reported == self.companion:
+                    self.orbit_reply = time.monotonic()
+                return
+            if payload in (b"ORBT\x01", b"ORBT\x02", b"ORBT\x03"):
+                self.selectable = payload[-1] == 3
+                timeout = self.timeout_ms
+                if self.off_at is not None:
+                    timeout = min(timeout, max(0, int((self.off_at-time.monotonic())*1000)))
+                lid = bytes([self.lid_closed]) if payload[-1] >= 2 else b""
+                if self.selectable:
+                    lid += bytes([COMPANIONS.index(self.companion)])
+                if self.send(cmd, payload + bytes([charging_now()]) + u32(timeout) + lid) and not self.selectable:
+                    self.orbit_reply = time.monotonic()
+            return
+        on, sig = wifi()
+        replies = {
+            7: lambda: self.time(),
+            10: lambda: self.send(11, u16(0)),               # location
+            13: lambda: self.send(14, u16(0)),               # torch
+            18: lambda: self.send(19, u16(on) + u32(sig)),   # wifi
+            21: lambda: self.send(22, u16(bluetooth())),
+            24: lambda: self.send(25, u16(powersaver())),
+            27: lambda: self.send(28, u16(flight())),
+            30: lambda: self.send(31, u16(0)),               # hotspot
+            33: lambda: self.send(34, u16(0)),               # mobile data
+            36: lambda: self.send(37, u16(0)),               # do not disturb
+            39: lambda: self.send(40, u16(50) + u16(0)),     # volume
+            41: lambda: self.battery(),
+            46: lambda: self.send(47, u16(0) + u32(4) + s("")),  # lock status
+            130: lambda: self.send(131, u32(self.timeout_ms)),
+            114: lambda: self.send(111, u32(0) + u32(0) + u32(0)),  # no modem
+            115: lambda: self.send(116, s("dd/MM/yyyy") + u32(1)),  # 24h
+        }
+        r = replies.get(cmd)
+        if r:
+            r()
+
+    # ---- MCU power control (GPIOs from the vendor DT) ----
+    @staticmethod
+    def gpio(line, val, hold):
+        subprocess.run(["timeout", str(hold), "gpioset", "-c", "gpiochip0", f"{line}={val}"])
+
+    def wake(self):        # GPIO157: active-high pulse
+        self.gpio(157, 1, 0.01); self.gpio(157, 0, 0.05)
+
+    def reset(self):       # GPIO77: high = hold in reset; BOOT0 (GPIO80) never touched
+        log("MCU not answering: resetting it")
+        self.gpio(77, 1, 1); self.gpio(77, 0, 0.2)
+        self.pump(5)       # let it boot; answer its startup requests
+        self.port = "unknown"
+        self.sync_port()
+
+    def sync_port(self):
+        # This daemon owns ttyS1. Leave VBUS and USB role to cosmo-fusb301a.
+        mode = rd(FUSB + "/hdmi")
+        if mode not in ("0", "1") or os.path.exists(SLEEPFLAG):
+            return
+        target = "hdmi" if mode == "1" else "usb"
+        if target == self.port:
+            return
+        self.port = "unknown"
+        if target == "usb":
+            if not self.send(144, u16(2)):
+                return
+            time.sleep(0.06)
+            if rd(FUSB + "/hdmi") != mode or not self.send(144, u16(1)):
+                return
+        else:
+            if not self.send(144, u16(0)):
+                return
+            # DDC must be routed before the monitor requests its EDID.
+            time.sleep(0.1)
+            if os.path.exists(SLEEPFLAG) or rd(FUSB + "/hdmi") != mode:
+                return
+            try:
+                with open(FUSB + "/replug", "w") as rail:
+                    rail.write("1\n")
+            except OSError as exc:
+                log("HDMI hotplug failed", exc)
+        self.port = target
+        log("right port requested", target)
+
+    def pump(self, secs):  # serve MCU requests for a while
+        end = time.monotonic() + secs
+        while (left := end - time.monotonic()) > 0:
+            if select.select([self.fd], [], [], left)[0]:
+                for cmd, _a in self.frames():
+                    self.handle(cmd, _a)
+
+    def cover(self, closed):
+        if os.path.exists(SLEEPFLAG):
+            return
+        if closed:
+            open(BUSYFLAG, "w").close()   # sleep hook waits for this to go
+            try:
+                self._cover_on()
+            finally:
+                os.unlink(BUSYFLAG)
+        else:
+            self.send(121, u32(1) + u32(7) + u32(1))   # lid open: cover off
+
+    def keep_lit(self):
+        self.send(16, u16(0))
+        self.send(131, u32(self.timeout_ms))
+        self.send(121, u32(1) + u32(0) + u32(1))
+        self.time()
+        self.battery()
+
+    def link_state(self, state, now):
+        # Only In Orbit requests ORBT every time the host refreshes the panel.
+        # A successful exchange confirms communication, never emitted light.
+        if state != 'on' or self.firmware != 'Cosmarchy-dev':
+            return 'unmonitored'
+        if self.orbit_reply is not None and now - self.orbit_reply < 30:
+            return 'responsive'
+        if self.wake_started is not None and now - self.wake_started < 3:
+            return 'waking'
+        return 'stale'
+
+    def open_wake(self):
+        # Probe once on startup. Periodic keepalives never reset the MCU.
+        if os.path.exists(SLEEPFLAG):
+            return
+        self.wake_started = time.monotonic()
+        self.orbit_reply = None
+        with open(BUSYFLAG, "w"):
+            try:
+                self.wake()
+                self.keep_lit()
+                if not getattr(self, "probed", False):
+                    self.probed = True
+                    self.send(0)
+                    self.pump(0.65)
+                    if not self.last_rx and not os.path.exists(SLEEPFLAG):
+                        self.reset()
+                        self.keep_lit()
+                    log("MCU replies:", bool(self.last_rx))
+                    self.send(1)
+                    self.pump(0.5)
+            finally:
+                os.unlink(BUSYFLAG)
+
+    def _cover_on(self):
+        # The sleep hook may have run between select() and the busy marker.
+        if os.path.exists(SLEEPFLAG):
+            return
+        t0 = time.monotonic()
+        self.wake()
+        self.push_all()
+        self.send(121, u32(1) + u32(0) + u32(1))   # lid closed: cover on
+        if self.firmware == "unknown":
+            self.send(1)
+        self.pump(2)
+        if self.last_rx < t0 and not os.path.exists(SLEEPFLAG):
+            self.reset()
+            self.push_all()
+            self.send(121, u32(1) + u32(0) + u32(1))
+
+
+def lid_device():
+    for d in glob.glob("/sys/class/input/event*"):
+        sw = rd(d + "/device/capabilities/sw", "0").split()[-1]
+        if int(sw, 16) & (1 << SW_LID):
+            return "/dev/input/" + os.path.basename(d)
+    return None
+
+
+def lid_closed(fd):
+    buf = bytearray(8)
+    fcntl.ioctl(fd, EVIOCGSW8, buf)
+    return bool(buf[0] & 1)
+
+
+class OpenCover:
+    """Manual overrides are for the current open-lid session only."""
+    timeout = 30
+
+    def __init__(self, now, charging):
+        self.policy = 'auto'
+        self.until = now + self.timeout
+        self.charging = charging
+
+    def update(self, now, charging, command=''):
+        if self.charging != charging:
+            self.charging = charging
+            self.until = now + self.timeout
+        if command == 'toggle':
+            command = 'off' if self.on(now) else 'auto'
+        if command in ('on', 'off', 'auto', 'wake'):
+            self.policy = 'auto' if command == 'wake' else command
+            self.until = now + self.timeout
+
+    def on(self, now):
+        return self.policy == 'on' or (self.policy == 'auto' and (self.charging or now < self.until))
+
+
+def charging_now():
+    status = battery()[1]
+    return status == 'Charging' or (status == 'Full' and any(
+        rd(d + '/online') == '1' for d in glob.glob('/sys/class/power_supply/*')))
+
+
+def control_socket():
+    name = '/run/cosmarchy-cover/control'
+    os.makedirs(os.path.dirname(name), mode=0o755, exist_ok=True)
+    if os.path.lexists(name):
+        os.unlink(name)
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    listener.bind(name)
+    # Grant only the desktop owner's group access to the fixed command set.
+    os.chown(name, 0, pwd.getpwnam('cosmo').pw_gid)
+    os.chmod(name, 0o660)
+    listener.listen(4)
+    listener.setblocking(False)
+    return listener
+
+
+def input_events(fd):
+    try:
+        data = os.read(fd, 24*32)
+    except BlockingIOError:
+        return
+    for _, _, typ, code, val in struct.iter_unpack("qqHHi", data):
+        yield typ, code, val
+
+
+def cover_press(event, key):
+    # The two buttons next to the cover use different Linux input devices.
+    return event == (EV_KEY, key, 1)
+
+
+def button_command(policy, pressed, command, closed, sleeping):
+    # A simultaneous status poll from the toolbar must not eat a button press.
+    if pressed and not closed and not sleeping and command in ('', 'status'):
+        return 'toggle' if policy.charging or policy.policy == 'on' else 'wake'
+    return command
+
+
+def main():
+    codi = Codi()
+    codi.companion = load_choice()
+    lpath = lid_device()
+    lfd = os.open(lpath, os.O_RDONLY | os.O_NONBLOCK) if lpath else None
+    closed = lid_closed(lfd) if lfd is not None else False
+    kfd = None
+    for dev in glob.glob('/sys/class/input/event*'):
+        if rd(dev+'/device/name') == 'mtk-pmic-keys':
+            kfd = os.open('/dev/input/'+os.path.basename(dev), os.O_RDONLY | os.O_NONBLOCK)
+            break
+    log(f"cosmo-cover: lid={lpath} closed={closed} cover-key={kfd is not None}")
+    sock = control_socket()
+    fds = [fd for fd in (sock, codi.fd, lfd, kfd) if fd is not None]
+    now = time.monotonic()
+    policy = OpenCover(now, charging_now())
+    presented = None
+    last = now
+    next_power = now + 2
+    pending = True
+    was_sleeping = False
+    while True:
+        ready, _, _ = select.select(fds, [], [], 0 if pending and not was_sleeping else 1)
+        now = time.monotonic()
+        sleeping = os.path.exists(SLEEPFLAG)
+        if codi.fd in ready:
+            for cmd, _args in codi.frames():
+                # Version announcements change local state only. During suspend
+                # consume them without transmitting until the host is awake.
+                if not sleeping or cmd == 2:
+                    codi.handle(cmd, _args)
+        pressed = False
+        if lfd in ready:
+            for typ, code, value in input_events(lfd):
+                if cover_press((typ, code, value), KEY_PROG3):
+                    pressed = KEY_PROG3
+                if typ == EV_SW and code == SW_LID and closed != bool(value):
+                    closed = bool(value)
+                    log('lid', 'closed' if closed else 'open')
+                    policy = OpenCover(now, charging_now())
+                    pending = True
+        if now >= next_power and not sleeping and not closed:
+            charging = charging_now()
+            if charging != policy.charging and policy.on(now):
+                pending = True
+            policy.update(now, charging)
+            next_power = now + 2
+        command = ''
+        if kfd in ready:
+            for event in input_events(kfd):
+                if cover_press(event, KEY_PROG1):
+                    pressed = KEY_PROG1
+        client = None
+        if sock in ready:
+            try:
+                client, _ = sock.accept()
+                client.settimeout(0.3)
+                command = client.recv(32).decode('ascii',errors='replace')
+            except OSError:
+                if client:
+                    client.close()
+                client = None
+        if pressed and not closed and not sleeping:
+            log("cover button", pressed)
+        command = button_command(policy, pressed, command, closed, sleeping)
+        error = ''
+        if codi.restarted:
+            codi.restarted = False
+            pending = True
+        recovery = codi.firmware == "Cosmarchy-safe"
+        if command and command != 'status' and recovery:
+            error = 'error: cover controller in recovery mode'
+        elif command and command != 'status':
+            if closed or sleeping:
+                error = 'error: open-lid controls are paused while closed or asleep'
+            elif command in COMPANIONS:
+                if not codi.selectable or codi.firmware != 'Cosmarchy-dev':
+                    error = 'error: companion switching unavailable'
+                else:
+                    try:
+                        save_choice(command)
+                        codi.companion = command
+                        pending |= policy.on(now)
+                    except OSError:
+                        error = 'error: cannot save companion'
+            elif command not in ('toggle','on','off','auto','wake'):
+                error = 'error: unknown command'
+            else:
+                policy.update(now, policy.charging, command)
+                pending = True
+        if not sleeping:
+            if was_sleeping:
+                codi.port = "unknown"
+            if was_sleeping and not closed:
+                policy.update(now, charging_now(), 'auto')
+                pending = True
+            desired = closed or policy.on(now)
+            codi.lid_closed = closed
+            codi.timeout_ms = 60000 if not closed and desired else 30000
+            codi.off_at = (policy.until if not closed and policy.policy == 'auto'
+                           and not policy.charging else None)
+            if recovery:
+                pending, presented = False, False
+            elif pending or desired != presented:
+                if closed:
+                    codi.cover(True)
+                elif desired:
+                    codi.open_wake()
+                else:
+                    codi.cover(False)
+                    codi.send(16, u16(1))
+                presented, pending, last = desired, False, time.monotonic()
+                log('cover request', 'on' if desired else 'off', 'closed' if closed else policy.policy)
+            elif not closed and desired and now - last >= 20:
+                # Refresh the stock display timer without a reset or a GPIO pulse.
+                codi.keep_lit()
+                last = now
+            elif closed and now - last >= 55:
+                codi.time()
+                codi.battery()
+                last = now
+            codi.sync_port()
+        was_sleeping = sleeping
+        if client:
+            state = 'recovery' if recovery else 'closed-lid' if closed else 'sleeping' if sleeping else 'on' if presented else 'off'
+            stamp = time.monotonic()
+            age = int(stamp-codi.last_rx) if codi.last_rx else None
+            link = codi.link_state(state, stamp)
+            reply = f'policy={policy.policy} requested={state} charging={policy.charging} last_rx_seconds={age} firmware={codi.firmware} resource={codi.resource} route_requested={codi.port} link={link} companion={codi.companion} applied={codi.reported} selectable={int(codi.selectable)}'
+            with client:
+                try:
+                    client.sendall((error or reply).encode())
+                except OSError:
+                    pass
+
+
+if __name__ == "__main__":
+    main()

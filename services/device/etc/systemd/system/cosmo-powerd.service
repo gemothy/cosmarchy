@@ -1,0 +1,12 @@
+[Unit]
+Description=Cosmo power profile tuning (CPU cap, Wi-Fi power save)
+After=NetworkManager.service
+Wants=power-profiles-daemon.service
+
+[Service]
+ExecStart=/usr/local/sbin/cosmo-powerd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

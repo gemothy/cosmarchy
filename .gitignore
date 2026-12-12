@@ -1,0 +1,32 @@
+# Per-device images and modem data stay private.
+*.img
+*.bin
+*.dtb
+*.dtbo
+*.ko
+*.o
+*.mod
+*.mod.c
+*.cmd
+Module.symvers
+modules.order
+target/
+__pycache__/
+*.pyc
+ccci-fs/
+nvdata/
+nvram/
+*.log
+
+# Keep personal Home state and local credentials outside the repository.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.ics
+calendar.conf
+home.json
+private/
+*.raw
+firmware/codi.mp4

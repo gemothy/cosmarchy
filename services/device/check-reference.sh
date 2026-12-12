@@ -1,0 +1,109 @@
+#!/bin/bash
+# Read-only smoke test for the NT36672 reference installation.
+set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin LC_ALL=C
+if (( EUID != 0 )); then echo "Run as root on the reference phone" >&2; exit 2; fi
+if (( $# > 1 )) || [[ $# == 1 && $1 != --after-sleep ]]; then
+    echo "Usage: check-reference.sh [--after-sleep]" >&2
+    exit 2
+fi
+failed=0
+check() {
+    local label=$1
+    shift
+    if "$@"; then echo "PASS  $label"; else echo "FAIL  $label"; failed=1; fi
+}
+matches() {
+    local actual
+    actual=$(sha256sum "$1") || return 1
+    [[ ${actual%% *} == "$2" ]]
+}
+modem_idle() {
+    local state=/sys/kernel/debug/cosmo-md1/status
+    [[ ! -e /sys/module/cosmo_md1 ]] || grep -qx 'stage: idle' "$state" || return 1
+    [[ ! -e /dev/wwan0at0 && ! -L /usr/lib/firmware/cosmo-md1-lk-tags.bin ]] || return 1
+    local unit
+    for unit in cosmarchy-offline.service cosmo-lte-fsd.service; do
+        [[ $(systemctl show --value -p ActiveState "$unit") == inactive ]] || return 1
+    done
+}
+data_disabled() {
+    local params=/sys/module/cosmo_md1/parameters
+    if compgen -G '/sys/class/net/ccmni*' >/dev/null; then return 1; fi
+    [[ ! -e /sys/module/cosmo_md1 ]] ||
+        { grep -qx N "$params/allow_net" && grep -qx N "$params/cldma_early"; }
+}
+power_tuned() {
+    local unit=omarchy-powerprofiles-tune.service
+    [[ $(systemctl show --value -p ExecMainStartTimestampMonotonic "$unit") =~ ^[1-9][0-9]*$ &&
+       $(systemctl show --value -p Result "$unit") == success ]]
+}
+cover() {
+    local status
+    status=$(/usr/local/bin/cosmarchy-cover status) || return 1
+    echo "$status"
+    [[ $status == *"firmware=Cosmarchy-dev resource=none"* ]] || return 1
+    if [[ $status == *"requested=on "* ]]; then
+        [[ $status == *" link=responsive "* && $status == *" selectable=1"* ]] || return 1
+        [[ $status == *" companion=cat applied=cat "* ||
+           $status == *" companion=cosmorca applied=cosmorca "* ]] || return 1
+        [[ $status =~ last_rx_seconds=([0-9]+)[[:space:]] ]] && (( BASH_REMATCH[1] < 30 ))
+    else
+        [[ $status == *"requested=off "* || $status == *"requested=closed-lid "* ]]
+    fi
+}
+check "Reference kernel" test "$(uname -r)" = 6.18.58-cosmo
+check "MD1 node" grep -azxq 'cosmo,mt6771-md1-draft' /sys/firmware/devicetree/base/modem@10014000/compatible
+check "Linux slot" matches /dev/disk/by-partlabel/DEBIAN_KDE c7fff997dfb9058d4489188650d9e94b3d556aee11cf539c8a6b7febc362211f
+check "Original overlay" matches /dev/disk/by-partlabel/dtbo 532e60608ff3516b712400ef178a80d3842c95709a06ab7ba12522f750283d5a
+check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941fc032ad63b188aa2e6c07d667ee8e8dd99ccef71a1d94449
+md1=/var/lib/cosmarchy/md1
+check "Radio helper offline.py" matches "$md1/offline.py" 3828829db4cb05fbf769bf399f4ba07091efbbe7e44394c2589f5a734098ced5
+check "Radio helper transport.py" matches "$md1/transport.py" 02bdc4e6cceb97979a3ad5cb401d1531f3124686d0c06b2dd8b0e917db4827e7
+check "Radio helper cosmo-lte" matches "$md1/cosmo-lte" 1b2ffce5121a187e08075822e50d6d66d72271b285a6f64ee83899cb48b2b873
+check "Radio helper aw6302.py" matches "$md1/aw6302.py" afc8c6974cd92a085b0e324d7f72cc904ea739ad5f9f091ba04f73af822f37f4
+check "Radio helper cosmarchy-radio" matches "/usr/local/bin/cosmarchy-radio" aeebb2cb0812308ee4e31bf93ef0ef029447d63ae1fde8aa62bb1d4d869b2a85
+check "eSIM inventory binary" matches "$md1/lpac" 8dea55c913f1482f03507ac33d125cc7df36154134e3a887eff9766bac879ac6
+check "MD1 file service binary" matches "$md1/ccci-fsd" b1e2f258d37266cc92cd515cd751dac360b44c1783c9d58e9718ba30d36f34cf
+check "Modem idle or unloaded" modem_idle
+check "MD1 data path disabled" data_disabled
+check "System running" systemctl is-system-running --quiet
+check "Power daemon" systemctl is-active --quiet cosmo-powerd
+check "Power tuning ran successfully" power_tuned
+check "Cover service" systemctl is-active --quiet cosmo-cover
+check "No automatic cover restarts" test "$(systemctl show -p NRestarts --value cosmo-cover)" = 0
+check "Cover service build" matches /usr/local/sbin/cosmo-cover 59b5225c692e2c826634c22049704945bdec44ffda5be2c33ae2a9d0201e7525
+check "Sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-cover-sleep 7c32ddaee5c1e28301b948df398ee3d7d0937d93134758a163e11536cea08bba
+check "Wi-Fi sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-wifi-sleep 564723fabf0d8d80d814d18fbc796861b451163418414a256272e120a78c541b
+check "Reference suspend policy" matches /etc/systemd/sleep.conf.d/10-cosmo-s2idle.conf 862dd6fb946a02336515246449818a81972a793f892ab1625b86852339986e02
+check "In Orbit controller" cover
+if [[ ${1:-} == --after-sleep ]]; then
+    # Counters cover this entire boot. Check the journal for the specific cycle.
+    stats=/sys/power/suspend_stats
+    check "At least one successful suspend this boot" test "$(cat "$stats/success")" -gt 0
+    check "Zero failed suspends this boot" test "$(cat "$stats/fail")" = 0
+    check "s2idle selected after resume" grep -Fq '[s2idle]' /sys/power/mem_sleep
+    check "Wi-Fi restore marker cleared" test ! -e /run/cosmo-wifi-restore
+    check "Cover sleep marker cleared" test ! -e /run/cosmo-cover.sleeping
+    check "Cover handshake finished" test ! -e /run/cosmo-cover.busy
+fi
+# Hash the private files without loading or running any recovery code.
+boot=/var/lib/cosmarchy/boot-test
+trial=/var/lib/cosmarchy/cover/reference-trial
+stock=/var/lib/cosmarchy/cover/reference-stock/stock
+check "Original Linux image" matches "$boot/previous.img" 0293787165ae6b819efb99ee8f19c1fe68dc92d20e0850af556c8453f84d818d
+check "Installed Linux image copy" matches "$boot/candidate.img" c7fff997dfb9058d4489188650d9e94b3d556aee11cf539c8a6b7febc362211f
+companions=/var/lib/cosmarchy/cover/reference-companions
+check "Companion image copy" matches "$companions/orbit-companions.bin" b81600f0dd1633c771bcf657a1e1e2307f181ff0e97cfb9e5cbf69d3f0d2e48f
+check "Companion trial helper" matches "$companions/stm32/reference_trial.py" eaf54e626998d0ccf2e0400796224d16759d345e24eec3075ad91d4061966f45
+check "Cover control" matches /usr/local/bin/cosmarchy-cover cc13f72eddf46f18c9fa74be8a1f16643b2b42469995e2fd40785b2378ba29fb
+check "Previous cat image copy" matches "$trial/orbit-upright.bin" d1af6c95f76e56c6491e2ad8cba93e1d8b9dc8a19891fec1d9ff2c650ba803d1
+check "Stock Cosmo_firmware" matches "$stock/Cosmo_firmware-stem_ospi2_1_1_1_16.bin" 627d807c6c365f9be617bb411823a1d6b7dc8d0123c9e9bbd5bfb5f56c315606
+check "Stock restore receipt" test "$(cat "$trial/stock-restored")" = 627d807c6c365f9be617bb411823a1d6b7dc8d0123c9e9bbd5bfb5f56c315606
+check "Stock Cosmo_resource" matches "$stock/Cosmo_resource-stem_resource_1_1_1_14.bin" 6b3e63d0a54ad6bf64a0fefb37c892a731dcbc570c7d31e4c2c116865c758419
+check "Recovery tool reference_trial.py" matches "$trial/stm32/reference_trial.py" 5602c92872c8dc2b363005b63a4446774ab3abdbfeb5f007351270b592913bce
+check "Recovery tool iap.py" matches "$trial/stm32/iap.py" b5eca98cd055c196876d2ac0907d70598c0851455b2f3efb33372ce4f552722f
+check "Recovery tool transport.py" matches "$trial/stm32/transport.py" 91d980303ecbf0c22b83ef506dad7d9c6d93f8673a107ee8e6b3e739fa10f191
+check "Recovery tool probe_cover.py" matches "$trial/stm32/probe_cover.py" df893bbbc427bbd2654734228322d57d7e56f70d71b24e683dee1a16a9470b47
+check "Recovery tool check_stock.py" matches "$trial/stm32/check_stock.py" 58a14a40c90f4416b17799a52dfc495d12a07b47e0241cd906edf5acad4ce706
+exit "$failed"

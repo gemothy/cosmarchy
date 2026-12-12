@@ -1,0 +1,11 @@
+#!/bin/bash
+set -e
+# firmware should already be in /lib/firmware from first bringup
+modprobe btif
+modprobe wmt_drv
+modprobe wmt_chrdev_wifi
+modprobe wlan_drv_gen3
+sleep 2
+echo 1 > /dev/wmtWifi
+sleep 3
+ip link set wlan0 up || true

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Make /dev/ttyS1 (cover display UART) reliable:
+# 1. The 8250 core autodetects it as ST16650V2, whose sleep handling corrupts the
+#    MTK UART's EFR and lets any received 0x00 latch XOFF, freezing TX. Declare it
+#    a plain 16550A (no UART_CAP_SLEEP) so that never happens.
+# 2. Clear an XOFF latch that may already be set (uart1-xoff-recover).
+set -e
+python3 -I - <<'PY'
+import fcntl, os, struct
+TIOCGSERIAL, TIOCSSERIAL, PORT_16550A = 0x541E, 0x541F, 4
+fd = os.open("/dev/ttyS1", os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+buf = bytearray(72)
+fcntl.ioctl(fd, TIOCGSERIAL, buf)
+old = struct.unpack_from("i", buf)[0]
+if old != PORT_16550A:
+    struct.pack_into("i", buf, 0, PORT_16550A)
+    fcntl.ioctl(fd, TIOCSSERIAL, buf)
+fcntl.ioctl(fd, TIOCGSERIAL, buf)
+print("ttyS1 type %d -> %d" % (old, struct.unpack_from("i", buf)[0]))
+os.close(fd)
+PY
+exec python3 -I /usr/local/sbin/uart1-xoff-recover

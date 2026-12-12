@@ -1,0 +1,44 @@
+# Contributing to Cosmarchy
+
+Start with a focused issue or a pull request from a feature branch in your fork.
+Include the problem, what changed and how you checked it. For hardware reports,
+include the panel model, kernel release, desktop version and whether you used a
+physical device, simulated input or a build check. An untested panel is a good
+reason to ask for review. You do not need to flash a phone to contribute.
+
+## Checks without a phone
+
+From the repository root, run the tests relevant to your change.
+
+```sh
+python3 -B -m unittest discover -s services/device/tests
+bash firmware/codi/test.sh
+git diff --check
+```
+
+Use Python 3, Bash and a C compiler with address and undefined-behaviour
+sanitizers. The cover tests use temporary frame buffers and simulated serial
+links. For artwork changes, run `bash firmware/codi/atlas.sh` with FFmpeg and
+include the updated Home sprites. See [In Orbit](firmware/codi/README.md).
+
+## Hardware reports and privacy
+
+- Read the [compatibility notes](README.md#hardware-compatibility) first.
+  Distinguish SIM detection, signal, registration and actual service.
+- Describe recovery prerequisites for changes to power, boot or the cover
+  controller. Keep device-specific images and calibration on your own hardware.
+- Share only the relevant redacted result. Exclude raw modem logs, IMEI, IMSI,
+  ICCID, EID, activation codes, contact details, credentials, Wi-Fi names,
+  calendar links, personal notes and backups. Use synthetic test fixtures.
+- Check your staged diff and Git author email before pushing. Use a GitHub
+  noreply address if you want to keep your email private.
+
+## Sources and licenses
+
+Keep upstream notices and SPDX headers. Cite the source revision and describe
+local changes when importing code. The [MD1](firmware/md1/LICENSE),
+[CCCI file service](firmware/md1/ccci-fsd/LICENSE) and
+[STM32](firmware/codi/stm32/LICENSE) directories include license texts.
+Check each component's terms. No repository-wide license has been selected.
+Only submit material you have permission to share. Do not attach vendor
+firmware or partition dumps.

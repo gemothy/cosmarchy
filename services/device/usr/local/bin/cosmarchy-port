@@ -1,0 +1,112 @@
+#!/usr/bin/python3 -I
+"""Observe a right-port attach and detach without opening input devices."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import time
+
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return 'unknown'
+
+
+def valid_edid(data):
+    # Base block, declared extensions and per-block checksums.
+    return (data.startswith(bytes.fromhex('00ffffffffffff00')) and len(data) >= 128
+            and len(data) == 128 * (1 + data[126])
+            and all(sum(data[i:i+128]) % 256 == 0 for i in range(0, len(data), 128)))
+
+
+def route():
+    try:
+        status = subprocess.check_output(['/usr/local/bin/cosmarchy-cover', 'status'],
+                                         text=True, timeout=4, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown'
+    match = re.search(r'\broute_requested=(usb|hdmi)\b', status)
+    return match[1] if match else 'unknown'
+
+
+def sample(root=Path('/sys')):
+    role = read(root/'class/usb_role/11201000.usb-role-switch/role')
+    hdmi = read(root/'bus/i2c/devices/3-0025/hdmi')
+    target = route()
+    drm = list(root.glob('class/drm/card*-HDMI-A-1'))
+    connector = read(drm[0]/'status') if len(drm) == 1 else 'unknown'
+    info = f'role={role} adapter={hdmi} route={target} display={connector}'
+    if hdmi == '1' and len(drm) == 1:
+        try:
+            valid = valid_edid((drm[0]/'edid').read_bytes())
+        except OSError:
+            valid = False
+        enabled = read(drm[0]/'enabled') == 'enabled'
+        info += f' edid_valid={valid} output_enabled={enabled}'
+        if role == 'device' and target == 'hdmi' and connector == 'connected' and valid and enabled:
+            return 'hdmi', info
+    if hdmi == '0' and target == 'usb' and connector == 'disconnected':
+        if role == 'device':
+            return 'idle', info
+        if role == 'host':
+            # Count only whole disks under a bound USB storage interface.
+            # Never open a block device, inspect files or print volume names.
+            disks = [p.resolve() for p in root.glob('class/block/*')
+                     if not (p/'partition').exists() and re.fullmatch(r'[1-9][0-9]*',read(p/'size'))]
+            interfaces = [(node.parent, read(node))
+                          for node in root.glob('bus/usb/devices/*-*:*/bInterfaceClass')
+                          if '-0:' not in node.parent.name]
+            hubs = sum(kind == '09' for _,kind in interfaces)
+            mass = sum(kind == '08' for _,kind in interfaces)
+            storage = sum(1 for path,kind in interfaces
+                          if kind == '08' and (path/'driver').exists()
+                          and any(path.resolve() in disk.parents for disk in disks))
+            # Only count external HID interfaces bound to a driver. Ignore root hubs.
+            hid = sum(1 for path,kind in interfaces if kind == '03' and (path/'driver').exists())
+            info += f' hubs={hubs} interfaces={len(interfaces)} bound_hid={hid} mass_storage={mass} disks_bound={storage}'
+            if storage and hid:
+                return 'both', info
+            if storage:
+                return 'storage', info
+            if hid:
+                return 'usb', info
+    return 'pending', info
+
+
+def watch(kind, seconds):
+    start = time.monotonic()
+    previous = None
+    attached = False
+    stable = 0
+    while time.monotonic() - start < seconds:
+        state, info = sample()
+        if previous is None and state != 'idle':
+            print('Start with the right port empty and left USB in device mode.', info, flush=True)
+            return 2
+        if (state, info) != previous:
+            print(f'{time.monotonic()-start:.1f}s {state} {info}', flush=True)
+            previous = state, info
+            stable = 0
+        stable += 1
+        if stable >= 3:
+            if not attached and (state == kind or (state == 'both' and kind in ('storage','usb'))):
+                attached = True
+                print('Attachment verified. Safely eject any storage before unplugging.', flush=True)
+            elif state == 'idle' and attached:
+                print('Detach and return to device mode verified.', flush=True)
+                return 0
+        time.sleep(1)
+    print('Timed out before a complete attach and detach cycle.')
+    return 1
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--watch', choices=['usb','storage','hdmi'])
+    parser.add_argument('--seconds', type=int, default=120)
+    args = parser.parse_args()
+    if args.watch:
+        raise SystemExit(watch(args.watch, args.seconds))
+    print(*sample())

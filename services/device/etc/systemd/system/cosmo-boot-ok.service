@@ -1,0 +1,12 @@
+[Unit]
+Description=Confirm Cosmo root boot to initramfs tripwire
+After=multi-user.target
+Requires=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cosmo-boot-ok
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
