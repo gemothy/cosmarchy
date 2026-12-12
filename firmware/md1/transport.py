@@ -28,15 +28,25 @@ def command_family(cmd):
 def read_lpac(binary, at, command):
     if command not in (('chip', 'info'), ('profile', 'list')):
         raise ValueError('Only inventory commands are supported')
+    return _exchange(binary,at,command)
+
+
+def _exchange(binary, at, command, *, server=None, secret=None):
+    """Run the trusted helper. Keep activation data off argv, disk and the journal."""
     master, slave = os.openpty()
     try:
         tty.setraw(slave)
         env = dict(PATH='/usr/bin:/bin', LPAC_APDU='at', LPAC_APDU_AT_DEVICE=os.ttyname(slave))
+        if server is not None:
+            env.update(COSMO_HOST=server[0],COSMO_IP=server[1],LPAC_HTTP='curl')
         with tempfile.TemporaryFile(dir='/run') as output, subprocess.Popen(
-            [binary, *command], env=env, stdout=output, stderr=subprocess.DEVNULL
+            [binary, *command], env=env, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.DEVNULL
         ) as child:
             try:
-                deadline = time.monotonic() + 50
+                if secret:
+                    child.stdin.write(secret)
+                child.stdin.close()
+                deadline = time.monotonic() + (300 if server else 50)
                 buf = b''
                 while child.poll() is None:
                     if time.monotonic() > deadline:
@@ -80,7 +90,14 @@ def read_lpac(binary, at, command):
                             print('failed phase:',phase.decode(),flush=True)
                     raise RuntimeError('lpac '+command[0]+' failed')
                 output.seek(0)
-                return json.load(output)['payload']
+                # A download emits progress and metadata before the final result.
+                last=None
+                for row in output:
+                    if row.strip():
+                        last=json.loads(row)
+                if not last or last.get('type')!='lpa' or last['payload'].get('message')!='success':
+                    raise RuntimeError('missing lpac result')
+                return last['payload']
             finally:
                 if child.poll() is None:
                     child.kill()

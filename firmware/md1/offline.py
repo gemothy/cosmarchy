@@ -152,7 +152,7 @@ def inspect_cards(esim, before, on_ready=None):
             try:
                 at.cmd('AT+CCHC=1',quiet=True)
                 query(at,'AT+ESIMS?')
-                euicc(at)
+                (on_ready if on_ready is not None else euicc)(at)
             finally:
                 query(at,'AT+ESUO=4')
         else:

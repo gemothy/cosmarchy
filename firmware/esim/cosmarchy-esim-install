@@ -1,0 +1,9 @@
+#!/bin/sh
+# Standard input only. Keep credentials out of process listings and unit descriptions.
+set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+[ "$#" -eq 0 ] && [ "$(id -u)" = 0 ] || exit 2
+exec systemd-run --quiet --collect --wait --pipe --unit=cosmarchy-esim-install \
+    -p LimitCORE=0 -p UMask=0077 -p TimeoutStopSec=360 \
+    /usr/bin/systemd-inhibit --what=sleep:shutdown --mode=block --why=eSIM-install \
+    /usr/bin/python3 -I -B /var/lib/cosmarchy/md1/install.py

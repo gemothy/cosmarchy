@@ -58,7 +58,7 @@ check "Linux slot" matches /dev/disk/by-partlabel/DEBIAN_KDE c7fff997dfb9058d448
 check "Original overlay" matches /dev/disk/by-partlabel/dtbo 532e60608ff3516b712400ef178a80d3842c95709a06ab7ba12522f750283d5a
 check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941fc032ad63b188aa2e6c07d667ee8e8dd99ccef71a1d94449
 md1=/var/lib/cosmarchy/md1
-check "Radio helper offline.py" matches "$md1/offline.py" cb3358677c1f66b1c7de0c45cb8f72c9dac103400ae7b501b922479a8cbd12d5
+check "Radio helper offline.py" matches "$md1/offline.py" 21a0eec4dcc4263d05241eda3fbf0747f311c4840caf77727f9b9836fa1d7b5a
 check "Radio helper cellular.py" matches "$md1/cellular.py" 73abd40ad76f41f57f89bfa891af85f563bca777e128d56b4f3f25cd9f595dbf
 check "Phone call helper" matches "$md1/phone.py" e15bf4d2f4cc4a3cece57c903754fbf242f594f2f87ea94655cf5c21db3dd576
 check "Handset speech helper" matches "$md1/voice.py" 865c2fbcae53dacc3060a11080e19bf491f4e116daf1d4c33455fa08e426bb06
@@ -69,10 +69,15 @@ fi
 check "Phone service template" matches /etc/systemd/system/cosmarchy-phone@.service 0cef429bd1c9a49ea09ee7471b1c4c80b88c552746f939d2850be6aacaa03ffc
 check "Opt-in LTE service" matches /etc/systemd/system/cosmarchy-cellular.service 89a81879733f4be7561824f9ac7e133fa4847789763f5decc1b6d8674d567898
 check "LTE service has no boot target" test "$(systemctl show -p UnitFileState --value cosmarchy-cellular.service)" = static
-check "Radio helper transport.py" matches "$md1/transport.py" 02bdc4e6cceb97979a3ad5cb401d1531f3124686d0c06b2dd8b0e917db4827e7
+check "Radio helper transport.py" matches "$md1/transport.py" b6e70db2655ca9916930bb5a0c0474bf8929729b9f1c6b1980bf7858dd3fcc0a
 check "Radio helper cosmo-lte" matches "$md1/cosmo-lte" 3b45f8a0268e830c23ccca392874d10b6b34712c9e27af6c06e72e904041d820
 check "Radio helper aw6302.py" matches "$md1/aw6302.py" afc8c6974cd92a085b0e324d7f72cc904ea739ad5f9f091ba04f73af822f37f4
 check "Radio helper cosmarchy-radio" matches "/usr/local/bin/cosmarchy-radio" aeebb2cb0812308ee4e31bf93ef0ef029447d63ae1fde8aa62bb1d4d869b2a85
+check "eSIM private helper" matches "$md1/lpac-private" 81292c9ccb7d7a5bc3d3a01cbc23747fe22804a1fb0a6799205facb4538cb726
+check "eSIM install" matches "$md1/install.py" 2e405befc15e73c1879bd971269fbfa9562d2d2b67ce2f16f824c108401a9d18
+check "eSIM validator" matches "$md1/activation.py" 731dd6d82fbccaece1e5ccd8d46389028dff5a918487c136de13b8da4330a728
+check "eSIM local validator" matches "/usr/local/lib/cosmarchy/activation.py" 731dd6d82fbccaece1e5ccd8d46389028dff5a918487c136de13b8da4330a728
+check "eSIM wrapper" matches "/usr/local/bin/cosmarchy-esim-install" 1311f7abeba881a6e57b30c82fda17490f8187ced0ab6f4d5b6d2a85176fde7e
 check "eSIM inventory binary" matches "$md1/lpac" 8dea55c913f1482f03507ac33d125cc7df36154134e3a887eff9766bac879ac6
 check "MD1 file service binary" matches "$md1/ccci-fsd" b1e2f258d37266cc92cd515cd751dac360b44c1783c9d58e9718ba30d36f34cf
 check "Modem idle or unloaded" modem_idle

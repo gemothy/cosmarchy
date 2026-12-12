@@ -86,6 +86,19 @@ The experiment uses [Yang’s MD1 driver](https://github.com/yangzepa/cosmo-linu
 
 </details>
 
+### Add an eSIM
+
+Open **Mobile data & SIMs → Add eSIM** in the right toolbar. Scan a QR image or enter a carrier code. Review the server before confirming. The [experimental installer](firmware/esim/README.md) leaves new profiles disabled. Live provisioning and camera scanning are unverified. Phone and data still use the physical SIM.
+
+<details>
+<summary>See the setup and review screens</summary>
+
+![Enter an activation code or read a QR image](docs/images/esim-setup.png)
+
+![Review a fictional carrier server before download](docs/images/esim-review.png)
+
+</details>
+
 ### Phone
 
 The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) supports touch and keyboard dialing. For handset calls, close the lid and listen at the slits beside CODI at the Enter-key end. Keep your cheek off the touch panel. The mic connects only on an active call. A caller heard Lucky Mobile’s automated greeting clearly. Outgoing microphone audio still needs confirmation. With Linux awake and Phone running, the new cover application can send answer, end and decline gestures. These passed an offline simulation on the physical cover. The caller ID update displays the incoming number on both screens while ringing, including when the lid is closed. Anyone nearby can see the cover. The previews use a fictional number.

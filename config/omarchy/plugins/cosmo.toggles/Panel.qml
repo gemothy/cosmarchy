@@ -690,6 +690,13 @@ Panel {
         Row {
           spacing: root.gap
           PillButton { icon: "‹"; label: "Back"; onTapped: root.page = "main" }
+          PillButton {
+            visible: !devicePage.isCover
+            icon: "＋"; label: "Add eSIM"
+            enabled: !root.phoneOn && !root.cell.running && !root.radioTask && !root.confirmData
+            opacity: enabled ? 1 : 0.5
+            onTapped: root.runAction("cosmo-esim")
+          }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: devicePage.isCover ? "COVER DISPLAY" : root.cell.available ? "MOBILE DATA & SIMS" : "SIM & ESIM"

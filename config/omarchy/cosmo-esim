@@ -1,0 +1,221 @@
+#!/usr/bin/python3 -I
+"""Local eSIM setup. No activation strings in command lines or notifications."""
+import json
+import os
+from pathlib import Path
+import resource
+import runpy
+import subprocess
+import threading
+import gi
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk, GLib, Gdk
+
+parse=runpy.run_path('/usr/local/lib/cosmarchy/activation.py')['parse']
+CSS=b'''
+window, .panel {background:#191c29; color:#c0caf5;}
+* {font-family: "JetBrainsMono Nerd Font", monospace; font-size:14px;}
+.title {font-size:24px; font-weight:bold; color:#e0e7ff;}
+.cap {color:#89b4fa; font-weight:bold;}
+.hint {color:#acb7d8;}
+.warn {color:#f5bd83;}
+button, entry {background:#272d40; color:#d5def6; border:1px solid #394259;
+  border-radius:10px; box-shadow:none; padding:7px 12px; min-height:26px;}
+entry:focus, button:focus {border-color:#89b4fa;}
+button:hover {background:#35405c;}
+button:disabled {color:#707b99;}
+button.primary {background:#89b4fa; color:#131829; font-weight:bold;}
+button.primary:hover {background:#a7c8ff;}
+'''
+RESULT={
+    'installed':'Installed and disabled. Your physical SIM is unchanged.',
+    'pending':'Installed and disabled. Carrier notification pending. Do not repeat the download.',
+    'network':'Cannot verify the carrier server. Check Wi-Fi and the code.',
+    'busy':'Modem unavailable. Turn off Phone and mobile data, then retry.',
+    'hardware':'Chip check failed. Recheck the eSIM inventory before continuing.',
+    'invalid':'The code or confirmation PIN is invalid.',
+    'check':'Result uncertain. Check profiles before retrying a one-use code.',
+}
+
+
+def decode(command, data=None):
+    result=subprocess.run(command,input=data,capture_output=True,timeout=35)
+    lines=result.stdout.splitlines()
+    if result.returncode or len(lines)!=1 or not 1<=len(lines[0])<=550:
+        raise ValueError()
+    return lines[0].decode('ascii')
+
+
+def image_code(path):
+    if not path.is_file() or path.stat().st_size>8*1024*1024:
+        raise ValueError()
+    data=path.read_bytes()
+    if not data.startswith((b'\x89PNG\r\n\x1a\n',b'\xff\xd8\xff')):
+        raise ValueError()
+    return decode(['/usr/bin/zbarimg','--quiet','--raw','--nodbus','--set','*.disable',
+                   '--set','qrcode.enable','-'],data)
+
+
+def camera_code():
+    return decode(['/usr/bin/zbarcam','--quiet','--raw','--nodbus','--oneshot',
+                   '--set','*.disable','--set','qrcode.enable','/dev/video0'])
+
+
+def submit(raw):
+    p=subprocess.run(['/usr/bin/sudo','-n','/usr/local/bin/cosmarchy-esim-install'],
+                     input=json.dumps(raw).encode(),capture_output=True,timeout=480)
+    return p.stdout.decode('ascii').strip() if not p.returncode else 'check'
+
+
+def label(text,style='hint'):
+    obj=Gtk.Label(label=text,xalign=0)
+    obj.set_line_wrap(True)
+    obj.set_max_width_chars(58)
+    obj.get_style_context().add_class(style)
+    return obj
+
+
+def button(text,handler,primary=False):
+    obj=Gtk.Button(label=text)
+    obj.connect('clicked',lambda *_:handler())
+    if primary:
+        obj.get_style_context().add_class('primary')
+    return obj
+
+
+class Setup:
+    def __init__(self,window):
+        self.window=window
+        self.busy=False
+        window.set_title('Cosmarchy · eSIM')
+        window.set_default_size(590,380)
+        window.connect('delete-event',lambda *_:self.busy)
+        window.connect('destroy',lambda *_:Gtk.main_quit())
+        self.box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
+        self.box.set_border_width(20)
+        window.add(self.box)
+        self.form()
+
+    def page(self,step,title):
+        for child in self.box.get_children():
+            child.destroy()
+        self.box.add(label('COSMARCHY    /    eSIM                                   '+step,'cap'))
+        self.box.add(label(title,'title'))
+
+    def row(self,*widgets):
+        row=Gtk.Box(spacing=8,homogeneous=True)
+        for widget in widgets:
+            row.add(widget)
+        self.box.add(row)
+
+    def form(self):
+        self.page('01 / 02','Add an eSIM')
+        self.box.add(label('Use Wi-Fi. Turn off Phone and mobile data first.'))
+        self.row(button('Scan QR',lambda:self.scan(camera_code)),button('QR image',self.image),
+                 button('Check profiles',self.inventory))
+        self.code=Gtk.Entry(visibility=False,max_length=551,placeholder_text='Activation code   LPA:1$…')
+        self.pin=Gtk.Entry(visibility=False,max_length=33,placeholder_text='Confirmation PIN   if required')
+        for field in (self.code,self.pin):
+            field.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+            field.connect('activate',lambda *_:self.review())
+            self.box.add(field)
+        self.state=label('Codes stay local until you confirm the download.','hint')
+        self.box.add(self.state)
+        self.row(button('Cancel',self.window.close),button('Review carrier',self.review,True))
+        self.window.show_all()
+
+    def task(self,work,callback):
+        if self.busy:
+            return
+        self.busy=True
+        self.box.set_sensitive(False)
+        def complete(value):
+            self.busy=False
+            self.box.set_sensitive(True)
+            callback(value)
+            return False
+        def worker():
+            try:
+                result=work()
+            except Exception:
+                result=None
+            GLib.idle_add(complete,result)
+        threading.Thread(target=worker,daemon=True).start()
+
+    def inventory(self):
+        self.state.set_text('Reading profiles in flight mode…')
+        def read():
+            output=subprocess.check_output([str(Path.home()/'.local/bin/cosmo-device-status'),
+                                            'inventory','esim'],timeout=210)
+            return json.loads(output)['label']
+        self.task(read,lambda value:self.state.set_text(value or 'Check failed.'))
+
+    def image(self):
+        dlg=Gtk.FileChooserDialog(title='Choose a QR image',transient_for=self.window,
+                                  action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons('Cancel',Gtk.ResponseType.CANCEL,'Open',Gtk.ResponseType.OK)
+        filt=Gtk.FileFilter()
+        for mime in ('image/png','image/jpeg'):
+            filt.add_mime_type(mime)
+        dlg.add_filter(filt)
+        path=dlg.get_filename() if dlg.run()==Gtk.ResponseType.OK else None
+        dlg.destroy()
+        if path:
+            self.scan(lambda:image_code(Path(path)))
+
+    def scan(self,read):
+        self.code.set_text('')
+        self.pin.set_text('')
+        self.state.set_text('Reading QR… Camera times out after 35 seconds.')
+        def done(value):
+            if not value:
+                self.state.set_text('No QR found. Try a PNG or JPEG, or enter the code.')
+                return
+            self.code.set_text(value)
+            self.review()
+        self.task(read,done)
+
+    def review(self):
+        pin=self.pin.get_text()
+        try:
+            host,code=parse(self.code.get_text(),pin)
+        except ValueError as e:
+            self.state.set_text({'required':'Enter the carrier confirmation PIN.',
+                'pin':'Use digits for the confirmation PIN.',
+                'oid':'This code requires an unsupported server identifier.'}.get(
+                str(e),'Check the full activation code and carrier address.'))
+            return
+        self.code.set_text('')
+        self.pin.set_text('')
+        self.page('02 / 02','Review the carrier server')
+        self.box.add(label(host,'cap'))
+        self.box.add(label('Check this address against your carrier’s instructions. Installing contacts this server and may use a one-time code.','warn'))
+        self.box.add(label('Experimental download only. The new profile stays disabled. Linux calls and data still use the physical SIM.'))
+        raw=dict(host=host,code=code,pin=pin,action='install-disabled')
+        self.row(button('Start over',self.form),button('Download & install',lambda:self.install(raw),True))
+        self.window.show_all()
+
+    def install(self,raw):
+        self.page('02 / 02','Installing profile…')
+        self.box.add(label('Keep power and Wi-Fi connected. Do not close the lid.'))
+        self.window.show_all()
+        def done(result):
+            raw.clear()
+            self.page('02 / 02','Profile installed' if result in ('installed','pending') else 'Check installation')
+            self.box.add(label(RESULT.get(result,RESULT['check'])))
+            self.box.add(button('Close',self.window.close,True))
+            self.window.show_all()
+        self.task(lambda:submit(raw),done)
+
+
+def theme():
+    style=Gtk.CssProvider()
+    style.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),style,800)
+
+
+if __name__=='__main__':
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    theme()
+    Setup(Gtk.Window())
+    Gtk.main()
