@@ -209,6 +209,8 @@ The right toolbar uses the user executable `cosmo-phone` and the systemd templat
 
 The initial call overlay flash replaced only the internal CODI application with the 27,512-byte build `d7a58088c2e856cf56c56c49c17d5949edeec117a9e013978783c850dff0f9c3`. The bootloader acknowledged 27 blocks and reported successful programming. Both startup checks returned a responsive link, the selected companion and call support. The updated device audit also checks the caller ID build and live capability. There was no flash readback.
 
+The subsequent caller ID application was 28,176 bytes with SHA-256 `30e57b3bc8e9ceaf0697ada40bc742e41217fc0c1034a4b2f5941094582593b0`. The bootloader acknowledged all 28 blocks. Both startup checks reported `callerid=1` and the 55 device checks passed. These checks verify the archived image and controller behavior without flash readback.
+
 Double-tap to answer an incoming call. Hold continuously for 1.2 seconds to decline or hang up. Lift your finger between actions. A short tap alone has no effect. The screen returns to its usual policy when the call ends or the host stops refreshing it.
 
 With the lid closed and external power connected, a simulated incoming call on the physical cover produced Answer, then End 32 seconds later. The second incoming simulation produced Decline. The modem stayed off throughout. A real incoming network call has not been verified. To rehearse with the phone and data services off, use the following from the checkout on the matching reference device.
