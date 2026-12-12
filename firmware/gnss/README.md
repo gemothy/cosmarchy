@@ -60,3 +60,18 @@ Keep the first temporary transport trial separate. The antenna variant requires 
 At the pinned 6.18 revision, [wmt_lib.c](https://github.com/atzandrew/cosmo-linux618/blob/9061f5583d5167af12fe541eef8074bf90a8a61b/kernel/delta/drivers/misc/mediatek-connectivity/common/common_main/core/wmt_lib.c) starts both mtk_wmtd and mtk_wmtd_worker. Both were present on the phone. The worker loops without checking for a stop after its wait. Deinitialization leaves that worker running and calls both osal_thread_stop and osal_thread_destroy on the main thread. [osal.c](https://github.com/atzandrew/cosmo-linux618/blob/9061f5583d5167af12fe541eef8074bf90a8a61b/kernel/delta/drivers/misc/mediatek-connectivity/common/common_main/linux/osal.c) calls kthread_stop in both paths without clearing the pointer in between. A zero module reference count would not rule out a worker accessing released memory.
 
 A separate compile-only experiment is available with `bash firmware/gnss/build.sh /linux-6.18.58 /tmp/cosmo-wmt-review --shutdown-review`. It addresses both thread lifetimes, the UTC and worker timers, queued work and history buffers. The build checks the two additional imports, cancel_work_sync and flush_work, against the kernel symbol table. This patch has not been run on hardware. Other callbacks, error paths and subsystems still require review. It does not make the already running driver safe to unload.
+
+## Reproducing GPS initialization without touching the receiver
+
+The phone's Android vendor image includes a 32-bit mnld service, libmnl.so and gps.default.so. On the reference phone Linux ran that stack in a disposable Bubblewrap environment with isolated networking, an empty data tree, a private log socket and a virtual serial port. The test client requests initialization, start, stop and cleanup. It does not provide a position or access to the actual GPS device. The observer only counts output and reports selected startup markers. Read sizes are transport chunks, not protocol frame lengths.
+
+Two fresh virtual serial runs each received 1,028 bytes from the daemon. The daemon reported both missing NVRAM initialization and an unknown chip. This establishes that the unconfigured Android stack **writes** during startup. It does not identify a valid sequence for MT6771 or establish that those bytes are safe to send. Do not replay them. Chip identification, calibration and the driver interface need independent validation before hardware transmission.
+
+Build the test-only client with arm-none-eabi-gcc and binutils in a Linux environment. Only the small client and Python sources should be transferred to the Cosmo.
+
+```sh
+cd firmware/gnss/simulation
+bash build.sh < client.c > sim-client
+```
+
+On the reference phone, run `python3 -I -B simulate.py ./sim-client` as the desktop user. The test expects Linux AArch32 compatibility, Bubblewrap, readelf, findmnt and read-only debugfs access via sudo to the phone's own unmounted Android system and vendor partitions. The stock library layout is specific to this device. Run only with trusted original firmware. The wrapper uses a private session directory in tmpfs and deletes it on exit. No vendor files are distributed here. Never run the client directly or connect the simulated port to hardware.
