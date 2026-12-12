@@ -49,6 +49,7 @@ static int wave(int t,int h){int a=t%(4*h);return a<2*h?a-h:3*h-a;}
 static void star(int x,int y,int r,int c){
  box(x-r,y,r*2+2,2,c);box(x,y-r,2,2*r+2,c);if(r>4)box(x-1,y-1,4,4,c);
 }
+enum { WINK = SLEEP+1 };
 // Cosmorca rises in profile. All contours are in four-pixel cells.
 static void orca(int x,int y,int t,int mode){
  // Nape to upper lip, then the curved boundary of the white throat.
@@ -72,8 +73,8 @@ static void orca(int x,int y,int t,int mode){
   star(u,sea-age*(48-age)/13,age<30?4:2,k%3?cyan:gold);
  }
  int left=x-90;
- // Pivot the pale jaw at the corner of the mouth. Open wider for alerts.
- int gap=mode==SLEEP?0:mode==MESSAGE?12:8+wave(t/3,2);
+ // Pivot the pale jaw at the corner of the mouth. Open wider during play.
+ int gap=mode==SLEEP?0:(mode==PLAY||mode==WINK)?12:8+wave(t/3,2);
  for(int j=0;j<(int)(sizeof head/sizeof *head) && top+4*j<sea+18;j++){
   int l=head[j][0],r=head[j][1],row=top+4*j;
   if(j>=9){
@@ -112,7 +113,10 @@ static void orca(int x,int y,int t,int mode){
  box(left+64,top+32,4,8,lilac);
  int u=left+74,v=top+77;
  int iris=mode==CHARGE?gold:cyan;
- if(mode==SLEEP || t%113<3){
+ if(mode==WINK){
+  box(u-6,v-5,12,5,cyan);
+  box(u-11,v,6,5,cyan);box(u+5,v,6,5,cyan);
+ }else if(mode==SLEEP || t%113<3){
   box(u-8,v+2,8,4,lilac);box(u,v-2,8,4,lilac);
  }else{
   box(u-10,v-4,20,8,iris);
@@ -146,7 +150,7 @@ static void cat(int x,int y,int t,int mode){
  for(int i=-1;i<=1;i+=2){
  roundbox(x+i*21-13,y+63+i*wave(t,4),26,20,6,lilac);
  roundbox(x+i*21-13,y+72+i*wave(t,4),26,12,4,violet);
- int a=mode==MESSAGE&&i==1?wave(t*2,10)-23:0;
+ int a=(mode==PLAY||mode==WINK)&&i==1?wave(t*2,10)-23:0;
  roundbox(x+i*38-11,y+34+a,22,26,6,lilac);
  roundbox(x+i*38-9,y+42+a,18,14,4,white);
  }
@@ -168,8 +172,8 @@ static void cat(int x,int y,int t,int mode){
  box(x-34,y-27,24,4,purple);box(x-39,y-23,6,4,purple);
  for(int i=-1;i<=1;i+=2){
  int u=x+i*22+wave(t/3,3);
- if(mode==SLEEP||t%63<3)box(u-8,y,16,4,cyan);
- else if(mode==MESSAGE){box(u-8,y-9,16,5,cyan);box(u-10,y-5,5,7,cyan);box(u+6,y-5,5,7,cyan);}
+ if(mode==SLEEP||(mode!=WINK&&t%63<3))box(u-8,y,16,4,cyan);
+ else if(mode==PLAY||(mode==WINK&&i==1)){box(u-8,y-9,16,5,cyan);box(u-10,y-5,5,7,cyan);box(u+6,y-5,5,7,cyan);}
  else roundbox(u-5,y-12,10,19,3,mode==CHARGE?gold:cyan);
  box(x+i*33-6,y+8,12,5,coral);
  box(x+i*5-4,y+12,8,4,cyan);box(x+i*10-2,y+8,4,5,cyan);
@@ -180,8 +184,11 @@ static void companion(int which,int y,int t,int scene){
  else cat(95,y,t,scene);
 }
 void render(uint16_t *pixels,const Status *s,int scene,unsigned tick){
+ render_reaction(pixels,s,scene==PLAY?IDLE:scene,tick,scene==PLAY?(tick%72)*1000/24:1000);
+}
+void render_reaction(uint16_t *pixels,const Status *s,int scene,unsigned tick,unsigned elapsed_ms){
  buf=pixels;int t=tick%60000;
- int accent=scene==CHARGE?gold:scene==MESSAGE?coral:scene==SLEEP?lilac:cyan;
+ int accent=scene==CHARGE?gold:scene==SLEEP?lilac:cyan;
  box(0,0,536,240,ink);
  for(int i=0;i<65;i++){
  int x=(i*137+1608-t%1608/3)%536,y=(i*i*23+i*7+11)%236;
@@ -198,11 +205,18 @@ void render(uint16_t *pixels,const Status *s,int scene,unsigned tick){
  box(x,240-h,5,h,purple);box(x,240-h,5,3,violet);
  box(x,225+wave((x+2*t)/5,10),5,30,night);}
  int y=113+wave(t/2,7);
- companion(s->companion,y,t,scene);
+ // Keep the sky and charging display on their own clock during a tap.
+ if(elapsed_ms<1000 && scene!=SLEEP){
+  int f=elapsed_ms*24/1000;
+  int lift=f<4?2*f:f<12?12-f:0;
+  companion(s->companion,y-lift,t,f<10?WINK:scene);
+  static const uint8_t heart[]={54,127,127,62,28,8};
+  int size=f<2?2: f<16?4: (24-f+1)/2;
+  int x=163+wave(f,4), top=35-f;
+  for(int row=0;row<6;row++)for(int col=0;col<7;col++)
+   if(heart[row]&(1<<col))box(x+(col-3)*size,top+row*size,size,size,row==1&&col==1?white:coral);
+ }else companion(s->companion,y,t,scene);
  if(scene==SLEEP){label(146,32-wave(t/2,6),"Z",3,lilac);label(172,12-wave(t/2,6),"Z",2,white);}
- if(scene==MESSAGE){
- int b=(s->companion==COSMORCA?6:14)+wave(t,4);roundbox(133,b,48,33,8,coral);box(140,b+29,8,9,coral);
- for(int i=0;i<3;i++)box(143+i*11,b+13+wave(t+i*3,3),6,6,white);}
  if(scene==CHARGE)for(int i=0;i<5;i++){
  int k=(t+i*9)%44;box(41+i*36,220-k,4,3+k/5,gold);}
  int h=s->hour,m=s->minute,l=s->level;
@@ -214,7 +228,7 @@ void render(uint16_t *pixels,const Status *s,int scene,unsigned tick){
  box(381,41,42*l/100,7,accent);
  label(199,83,clock,11,purple);label(199,78,clock,11,white);
  if(t%24>=12)for(int i=0;i<2;i++)box(353,100+i*22,11,11,violet);
- label(200,181,scene==CHARGE?"CHARGING":scene==MESSAGE?"NEW MESSAGE":scene==SLEEP?"GOOD NIGHT":"IN ORBIT",3,accent);
+ label(200,181,scene==CHARGE?"CHARGING":scene==SLEEP?"GOOD NIGHT":"IN ORBIT",3,accent);
  for(int i=0;i<9;i++){int a=scene==SLEEP?3:12+wave(t*2+i*4,9);box(440+9*i,202-a,6,a,i<6?accent:violet);}
 }
 

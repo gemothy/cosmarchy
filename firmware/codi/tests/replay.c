@@ -47,7 +47,7 @@ int main(void) {
             ui_poll();
             assert(bright == packet[5] && enabled == bright);
             assert(host.charging == packet[6]);
-            assert(alert == packet[7]);
+            assert(reacting == packet[7]);
             checks++;
         }
     }

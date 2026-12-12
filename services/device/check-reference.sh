@@ -124,6 +124,9 @@ trial=$(bundle trial check)
 stock=$(bundle stock stock)/stock
 check "Original Linux image" matches "$boot/previous.img" 0293787165ae6b819efb99ee8f19c1fe68dc92d20e0850af556c8453f84d818d
 check "Installed Linux image copy" matches "$boot/candidate.img" c7fff997dfb9058d4489188650d9e94b3d556aee11cf539c8a6b7febc362211f
+play=$(bundle play play)
+check "Companion wink image" matches "$play/orbit-play-fw.bin" e212ec809dcb5fa154c1cbc3a62a8bef52132cc592df762f90fb0c9153c7c432
+check "Companion wink trial helper" matches "$play/stm32/reference_trial.py" 5be821be9c31df14256ea937b6a8f74e53ce3af8794837102942e7fa19df3b66
 guard=$(bundle guard guard)
 check "Guarded call image" matches "$guard/orbit-guard-fw.bin" 151b196767b5c49775d26a0067d29065d63cdabcc6230b802be477d07592eb74
 check "Guarded call trial helper" matches "$guard/stm32/reference_trial.py" 40d02be6742d7ea5f7b2b9b85b5d596b7cfc7e2a92732f4dace528810175e061

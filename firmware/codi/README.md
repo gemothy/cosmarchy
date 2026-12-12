@@ -27,7 +27,7 @@ Starlight at [13904f6](https://github.com/atzandrew/starlight-codi/tree/13904f67
 
 Use a fresh clone of Starlight, check out the full commit above and initialize its pinned submodules. Run `python3 stm32/prepare.py /path/to/fresh/starlight` from this directory, then build there with `make` using arm-none-eabi GCC and newlib. The preparation script modifies that disposable checkout. The original cat build linked the vector table at 0x08080000, with 24,004 bytes of application flash, two 257,280-byte buffers and a 16 KiB stack reservation. The initial image appeared upside down on this unit. The second image reverses both pixel axes.
 
-The development application receives time, battery and lid frames. A tap triggers the local message animation. No notification content crosses the link. On wake, the board requests command 130 for the standard timeout and sends command 0x434f4449 with the four ASCII bytes ORBT and version byte 3. The Linux service answers that exact request with the same prefix, a one-byte charging flag and a big-endian 32-bit remaining lifetime in milliseconds, followed by a one-byte closed-lid flag and a companion byte (0 for Astro Cat, 1 for Cosmorca). The controller replies with PET and the applied byte. Version 2 requests omit the character and version 1 also omits the lid flag. The old battery packet remains unchanged. The stock controller never needs to understand this extension.
+The development application receives time, battery and lid frames. Outside calls, tapping the awake companion triggers a wink and a floating pixel heart. Holding a finger down does not repeat the reaction. No notification content crosses the link. On wake, the board requests command 130 for the standard timeout and sends command 0x434f4449 with the four ASCII bytes ORBT and version byte 3. The Linux service answers that exact request with the same prefix, a one-byte charging flag and a big-endian 32-bit remaining lifetime in milliseconds, followed by a one-byte closed-lid flag and a companion byte (0 for Astro Cat, 1 for Cosmorca). The controller replies with PET and the applied byte. Version 2 requests omit the character and version 1 also omits the lid flag. The old battery packet remains unchanged. The stock controller never needs to understand this extension.
 
 With the lid open, Linux refreshes every 20 seconds. Keepalives preserve the animation phase and touch effects. On battery, the service caps the deadline at the remaining part of 30 seconds. When charging, a missed connection causes the display to blank after 60 seconds without refresh. Touch does not extend an explicit host timeout. The last 2.5 seconds of a timed wake show the sleep scene. The UI stops polling touch when blank. The owner confirmed the 30-second timeout and wake on reconnect on the reference phone. The missed-refresh deadline and touch timing were checked in simulation.
 
@@ -110,4 +110,10 @@ The reference controller accepted all 28 blocks of the 28,376-byte application a
 
 ![Simulated active call with the tap then hold instruction](../../docs/images/cover-guard.png)
 
-The 28,376-byte ARM build has SHA-256 `151b196767b5c49775d26a0067d29065d63cdabcc6230b802be477d07592eb74`. Only host simulations and a paced transfer rehearsal have been performed. The reference installer remains pinned to the previous verified application. This candidate needs a supervised controller update and a real touch test.
+### Companion wink
+
+![Cosmorca winks and sends up a heart on tap](../../docs/images/cover-wink.gif)
+
+A tap while awake starts a one-second local reaction. The clock and charging status keep updating. Calls take priority and use the guarded gestures above.
+
+Two clean builds produced the same 28,560-byte application with SHA-256 `e212ec809dcb5fa154c1cbc3a62a8bef52132cc592df762f90fb0c9153c7c432`. The reference controller acknowledged 28 blocks and passed both startup checks. The animation above comes from the renderer.

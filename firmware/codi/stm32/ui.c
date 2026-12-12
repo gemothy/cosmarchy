@@ -6,8 +6,8 @@
 
 _Static_assert(PANEL_WIDTH == 240 && PANEL_HEIGHT == 536, "unexpected AMOLED geometry");
 static Status host;
-static bool visible, touch_enabled, was_down, alert, synced;
-static uint32_t lit_at, alert_at, last_frame, clock_at, last_touch;
+static bool visible, touch_enabled, was_down, reacting, synced;
+static uint32_t lit_at, reaction_at, last_frame, clock_at, last_touch;
 static uint32_t timeout_ms = 30000, default_ms = 30000, animation_at;
 static uint16_t *next;
 static bool local_wake, key_raw, key_stable, armed;
@@ -131,7 +131,7 @@ void ui_packet(const uint8_t *frame, unsigned len)
         uint32_t token=word(frame+17);
         if (phase && !token) return;
         if (phase != call_phase || token != call_token || now-call_at>=4000) {
-            released=tap=tracking=second=sent=alert=false;
+            released=tap=tracking=second=sent=reacting=false;
             was_down=true;
         }
         read_caller(frame+23,phase==1 ? len-23 : 0);
@@ -157,7 +157,7 @@ void ui_packet(const uint8_t *frame, unsigned len)
         uint32_t action = word(frame+20);
         if (action == 7 || action == 0) local_wake = armed = false;
         if (action == 7) {
-            visible = alert = false;
+            visible = reacting = false;
         } else if (action == 0) {
             if (!visible) animation_at = now;
             timeout_ms = default_ms;
@@ -177,7 +177,7 @@ void ui_poll(void)
         host.hour = (host.hour + (host.minute + minutes) / 60u) % 24;
         host.minute = (host.minute + minutes) % 60;
     }
-    if (visible && now - lit_at >= timeout_ms) visible = alert = false;
+    if (visible && now - lit_at >= timeout_ms) visible = reacting = false;
     if (local_wake) poll_key(now);
     if (call_phase && now-call_at >= 4000) { call_phase=0; memset(caller,0,sizeof caller); }
     bool show = visible || call_phase;
@@ -186,8 +186,8 @@ void ui_poll(void)
         bool down = touch_read(&x, &y);
         if (call_phase) call_touch(down,x,y,now);
         else if (down && !was_down && visible) {
-            alert_at = now;
-            alert = true;
+            reaction_at = now;
+            reacting = true;
         }
         was_down = down;
         last_touch = now;
@@ -204,11 +204,12 @@ void ui_poll(void)
     }
     if (lit && now - last_frame < 42) return;
     last_frame = now;
-    if (alert && now - alert_at >= 2400) alert = false;
-    int scene = (timeout_ms - (now - lit_at) <= 2500) ? SLEEP : alert ? MESSAGE : host.charging ? CHARGE : IDLE;
+    if (reacting && now - reaction_at >= 1000) reacting = false;
+    int scene = (timeout_ms - (now - lit_at) <= 2500) ? SLEEP : host.charging ? CHARGE : IDLE;
     if (call_phase)
         render_call(next,&host,call_phase,seconds,now/42,tracking && (call_phase==1 || second) ? now-down_at : 0,caller);
-    else render(next, &host, scene, ((now-animation_at)%2500000u)*24/1000);
+    else render_reaction(next, &host, scene, ((now-animation_at)%2500000u)*24/1000,
+                         reacting ? now-reaction_at : 1000);
     if (!lit) {
         display_enable(true);
         panel_set_brightness(0x60);
