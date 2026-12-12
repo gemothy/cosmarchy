@@ -119,7 +119,7 @@ The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) suppor
 ## Remaining Linux limitations
 
 - The modem supports offline physical SIM and eSIM inventory on this unit. An activated Lucky Mobile physical SIM passed a brief desktop HTTPS test with Wi-Fi disabled. Sustained use, other carriers, incoming network calls, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
-- No GPS, rear camera, NFC or fingerprint reader.
+- [GPS bring-up](firmware/gnss/README.md) has an experimental driver candidate. No verified location fix, rear camera, NFC or fingerprint reader.
 - Wi-Fi is off during sleep and no WPA3-only networks.
 
 See the [cosmo-linux618 README](https://github.com/atzandrew/cosmo-linux618) for upstream hardware status.
