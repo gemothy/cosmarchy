@@ -1,0 +1,10 @@
+#!/bin/sh
+# One offline hardware inventory at a time. Never enroll or enable a profile.
+set -eu
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+if [ "$#" -ne 1 ]; then echo 'Usage: sudo cosmarchy-radio sim|esim' >&2; exit 2; fi
+case "$1" in sim|esim) ;; *) echo 'Only sim and esim checks are available' >&2; exit 2 ;; esac
+[ "$(id -u)" = 0 ] || { echo 'Run with sudo' >&2; exit 1; }
+exec systemd-run --quiet --wait --collect --unit=cosmarchy-offline --pipe \
+    /usr/bin/systemd-inhibit --what=sleep --mode=block --why=MD1-test \
+    /usr/bin/python3 -I /var/lib/cosmarchy/md1/offline.py "$1"

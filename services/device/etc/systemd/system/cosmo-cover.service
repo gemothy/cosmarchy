@@ -1,0 +1,11 @@
+[Unit]
+Description=Cosmo Communicator outside (CoDi) display driver
+After=systemd-udevd.service
+
+[Service]
+ExecStart=/usr/local/sbin/cosmo-cover
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,23 @@
+#!/bin/sh
+# MT6771 gen3 Wi-Fi can fail to re-authenticate after s2idle.
+# Restore only a radio this hook successfully disabled for this sleep.
+export LC_ALL=C
+marker=/run/cosmo-wifi-restore
+case "$1" in
+  pre)
+    rm -f "$marker" || exit 1
+    state=$(nmcli -w 3 radio wifi) || exit 1
+    [ "$state" = enabled ] || exit 0
+    touch "$marker" || exit 1
+    if ! nmcli -w 5 radio wifi off; then
+      rm -f "$marker"
+      exit 1
+    fi
+    sleep 1
+    ;;
+  post)
+    [ -f "$marker" ] || exit 0
+    nmcli -w 5 radio wifi on || exit 1
+    rm -f "$marker"
+    ;;
+esac

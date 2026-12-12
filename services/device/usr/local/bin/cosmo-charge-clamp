@@ -1,0 +1,12 @@
+#!/bin/sh
+# Workaround: PPS path in mt6370 charger driver sets ICHG above battery max (2A),
+# which overshoots CV and stops charging. Clamp it back.
+C=/sys/class/power_supply/mt6370-charger
+MAX=2000000
+while :; do
+  cur=$(cat $C/constant_charge_current 2>/dev/null)
+  if [ -n "$cur" ] && [ "$cur" -gt "$MAX" ]; then
+    echo $MAX > $C/constant_charge_current && echo "clamped ICHG $cur -> $MAX uA"
+  fi
+  sleep 1
+done

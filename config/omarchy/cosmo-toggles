@@ -1,0 +1,101 @@
+#!/bin/bash
+# Quick toggles for the cosmo.toggles bar widget.
+#   cosmo-toggles status          one JSON object: { "<id>": true|false, ..., brightness, volume, muted }
+#   cosmo-toggles set-brightness <pct> | set-volume <pct> | mute
+#   cosmo-toggles toggle <id>     flip one: tailscale wifi bluetooth dnd nightlight awake dictation kbdlight haptics
+set -u
+
+kbd=/sys/class/leds/cosmo::kbd_backlight
+backlight=mt6370-backlight
+
+st_tailscale()  { [ "$(timeout 3 tailscale status --json 2>/dev/null | jq -r .BackendState)" = Running ]; }
+st_wifi()       { [ "$(nmcli radio wifi 2>/dev/null)" = enabled ]; }
+st_bluetooth()  { timeout 3 omarchy bluetooth power is-on >/dev/null 2>&1; }
+st_dnd()        { [ "$(timeout 3 omarchy-shell notifications isDnd 2>/dev/null)" = on ]; }
+st_nightlight() { timeout 3 omarchy toggle nightlight --status 2>/dev/null | jq -e .enabled >/dev/null; }
+st_awake()      { timeout 3 omarchy toggle idle status 2>/dev/null | jq -e .enabled >/dev/null; }
+st_dictation()  { systemctl --user is-active --quiet cosmo-whisper; }
+st_kbdlight()   { [ "$(cat $kbd/brightness 2>/dev/null || echo 0)" -gt 0 ]; }
+st_haptics()    { systemctl --user is-active --quiet cosmo-haptics; }
+
+ids="tailscale wifi bluetooth dnd nightlight awake dictation haptics"
+
+case "${1:-}" in
+  cover|inventory)
+    exec "$HOME/.local/bin/cosmo-device-status" "$1" "${2:-status}"
+    ;;
+  status)
+    # All checks run at once (about 0.2 s instead of 0.6 s); each writes its
+    # answer to a temp file, then one JSON object is printed.
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    for id in $ids; do
+      ( if "st_$id"; then echo true; else echo false; fi >"$tmp/$id" ) &
+    done
+    ( brightnessctl -d "$backlight" -m 2>/dev/null | awk -F, '{gsub("%","",$4); print $4+0}' >"$tmp/brightness" ) &
+    ( wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null >"$tmp/volume" ) &
+    wait
+    out="{"; sep=""
+    for id in $ids; do out+="$sep\"$id\":$(cat "$tmp/$id" 2>/dev/null || echo false)"; sep=","; done
+    vol=$(awk '/Volume:/{printf "%d", $2*100+0.5}' "$tmp/volume"); grep -q MUTED "$tmp/volume" && muted=true || muted=false
+    out+=",\"brightness\":$(cat "$tmp/brightness" 2>/dev/null || echo 0),\"volume\":${vol:-0},\"muted\":$muted}"
+    echo "$out"
+    ;;
+  set-brightness)
+    n=${2:?percent}; ((n < 1)) && n=1
+    brightnessctl -q -d "$backlight" set "${n}%"
+    ;;
+  set-volume)
+    n=${2:?percent}; wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${n}%" 2>/dev/null
+    ;;
+  mute)
+    wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle 2>/dev/null
+    ;;
+  toggle)
+    id="${2:-}"
+    case "$id" in
+      tailscale)  if st_tailscale; then tailscale down; else tailscale up; fi ;;
+      wifi)       if st_wifi; then nmcli radio wifi off; else nmcli radio wifi on; fi ;;
+      bluetooth)  omarchy bluetooth power toggle ;;
+      dnd)        omarchy toggle notification silencing ;;
+      nightlight) omarchy toggle nightlight ;;
+      awake)      omarchy toggle idle toggle ;;
+      dictation)  if st_dictation; then systemctl --user stop cosmo-whisper; else systemctl --user start cosmo-whisper; fi ;;
+      kbdlight)   if st_kbdlight; then brightnessctl -q -d 'cosmo::kbd_backlight' set 0; \
+                  else brightnessctl -q -d 'cosmo::kbd_backlight' set 100%; fi ;;
+      haptics)    if st_haptics; then systemctl --user disable --now cosmo-haptics; \
+                  else systemctl --user enable --now cosmo-haptics; fi ;;
+      *) echo "unknown toggle: $id" >&2; exit 2 ;;
+    esac
+    ;;
+  bt-list)
+    # Named devices as JSON, connected first, then paired, then the rest.
+    paired=$(timeout 5 bluetoothctl devices Paired 2>/dev/null | awk '{print $2}')
+    conn=$(timeout 5 bluetoothctl devices Connected 2>/dev/null | awk '{print $2}')
+    timeout 5 bluetoothctl devices 2>/dev/null | while read -r _ mac name; do
+      [ -n "$name" ] || continue
+      [ "$name" = "${mac//:/-}" ] && continue          # unnamed beacons
+      p=false; c=false
+      grep -qx "$mac" <<<"$paired" && p=true
+      grep -qx "$mac" <<<"$conn" && c=true
+      jq -cn --arg mac "$mac" --arg name "$name" --argjson p $p --argjson c $c \
+        '{mac:$mac,name:$name,paired:$p,connected:$c}'
+    done | jq -cs 'sort_by((if .connected then 0 elif .paired then 1 else 2 end), (.name|ascii_downcase))'
+    ;;
+  bt-scan)
+    omarchy bluetooth power on >/dev/null 2>&1
+    timeout 15 bluetoothctl --timeout 12 scan on >/dev/null 2>&1
+    ;;
+  bt-tap)
+    # connected -> disconnect, paired -> connect, otherwise pair (+trust +connect)
+    mac="${2:-}"; [[ $mac =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]] || exit 2
+    info=$(timeout 5 bluetoothctl info "$mac" 2>/dev/null)
+    if grep -q 'Connected: yes' <<<"$info"; then omarchy bluetooth device disconnect "$mac"
+    elif grep -q 'Paired: yes' <<<"$info"; then omarchy bluetooth device connect "$mac"
+    else omarchy bluetooth device pair "$mac"; fi
+    ;;
+  bt-forget)
+    mac="${2:-}"; [[ $mac =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]] || exit 2
+    omarchy bluetooth device forget "$mac"
+    ;;
+  *) echo "usage: cosmo-toggles status | toggle <$ids kbdlight> | set-brightness <pct> | set-volume <pct> | mute | bt-list | bt-scan | bt-tap <mac> | bt-forget <mac>" >&2; exit 2 ;;
+esac

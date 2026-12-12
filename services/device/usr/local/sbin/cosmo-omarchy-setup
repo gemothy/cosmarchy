@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+echo "=== Cosmo Omarchy setup ==="
+echo "1) nmtui / nmcli for Wi-Fi"
+echo "2) sudo pacman -Syu"
+echo "3) cd /opt/omarchy-arm && ./install.sh -y --profile generic-aarch64"
+echo "4) reboot → Omarchy/Hyprland session"

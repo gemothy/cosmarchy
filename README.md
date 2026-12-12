@@ -26,11 +26,25 @@ The Cosmo shipped with two different screens. Check which one you have before
 anything else: see the cosmo-linux618
 [install guide](https://github.com/atzandrew/cosmo-linux618/blob/main/docs/install.md).
 
-## What does not work under Linux
+## Hardware compatibility
 
-These are limits of the kernel port, not of this repo:
+| Hardware | Evidence |
+|---|---|
+| NT36672 | One device booted Linux with the MD1 node. Offline SIM checks, the cover and s2idle resume were tested. |
+| SSD2092 | Untested with this configuration. Do not apply the NT36672 boot recipe. |
+| Other builds | The recovery scripts require private reference files. No general installer is provided. |
 
-- No modem: no calls, SMS, mobile data or SIM. Use Wi-Fi or a hotspot.
+[Contributions](CONTRIBUTING.md) are welcome. A redacted hardware report or a host-side test helps even if you never flash a device.
+
+## Reference firmware experiment
+
+[Build, recovery and test notes](docs/firmware.md) cover the NT36672 Linux slot, offline physical SIM and eSIM checks, firewall modules and the open-lid cover controls. The reference phone runs [In Orbit](firmware/codi/README.md), an experimental STM32 application. Cosmorca is the default companion. Hold **Cover display** in the right toolbar to choose Cosmorca or Astro Cat for both Home and the cover, or to change the power policy. The original external resources remain intact. The **SIM & eSIM** cards run offline checks only.
+
+The experiment uses [Yang’s MD1 driver](https://github.com/yangzepa/cosmo-linux618/tree/cc03e07b5be3d1e756fa98dbf076eeb9add35590/modem/cosmo-md1) and [device tree work](https://github.com/yangzepa/cosmo-linux618/tree/8cb09849fd805256edc995884190a6cb102b6387). Cosmarchy adds repeat-start handling for offline checks, an lpac adapter and NT36672 hardware results. See [the upstream discussion](https://github.com/atzandrew/cosmo-linux618/pull/5).
+
+## Remaining Linux limitations
+
+- The modem supports offline physical SIM and eSIM inventory on this unit. A single radio test with an unactivated physical SIM detected signal and registration was denied. Carrier service, calls, SMS and mobile data remain unverified. Use Wi-Fi or a hotspot.
 - No GPS, rear camera, NFC or fingerprint reader.
 - Wi-Fi is off during sleep and no WPA3-only networks.
 
@@ -42,12 +56,12 @@ See the cosmo-linux618 README for the current list.
   the port detaches and the battery drains while plugged in. A workaround that
   needs no kernel rebuild is described in [docs/charging.md](docs/charging.md).
 
-## Planned contents
+## Repository guide
 
 | Path | Contents |
 |---|---|
-| `install/` | Dual-boot recipe: backup, slot layout, kernel into the multiboot slot, Arch Linux ARM and Omarchy on the `linux` partition |
-| `services/` | Device-specific helpers, starting with the charging workaround once it is verified |
+| `firmware/` | In Orbit renderer and controller sources, experimental MD1 integration and offline helpers |
+| `services/` | Reference systemd units, charging clamp, power, Wi-Fi, sleep and cover helpers |
 | `config/` | Omarchy settings for the 6-inch screen and the Cosmo keyboard |
 | `docs/` | Investigations and findings |
 

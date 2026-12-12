@@ -1,0 +1,19 @@
+#!/bin/bash
+# systemd-sleep hook: log battery level before and after each sleep, so the
+# cost of a sleep can be read back with: journalctl -t cosmo-sleep
+stamp=/run/cosmo-sleep.stamp
+cap=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)
+case $1 in
+  pre)
+    echo "$(date +%s) $cap" > "$stamp"
+    logger -t cosmo-sleep "sleep start: ${cap}% ($2)"
+    ;;
+  post)
+    if read -r t0 c0 < "$stamp" 2>/dev/null; then
+      secs=$(( $(date +%s) - t0 ))
+      drop=$(( c0 - cap ))
+      rate=$(awk -v d="$drop" -v s="$secs" 'BEGIN { if (s > 0) printf "%.2f", d * 3600 / s; else print "?" }')
+      logger -t cosmo-sleep "woke: ${cap}% after $((secs/3600))h$(( (secs%3600)/60 ))m asleep, used ${drop}% (${rate}%/h) ($2, mem_sleep: $(grep -o '\[[a-z0-9]*\]' /sys/power/mem_sleep))"
+    fi
+    ;;
+esac

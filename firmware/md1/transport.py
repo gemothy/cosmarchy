@@ -1,0 +1,90 @@
+"""Batch lpac's partial serial writes into complete commands on the Cosmo WWAN port."""
+import json
+import os
+import re
+import select
+import subprocess
+import tempfile
+import time
+import tty
+
+
+def command_family(cmd):
+    """Accept one complete command in lpac's AT serial format."""
+    family, _, args = cmd.partition('=')
+    if family in ('AT+CCHO', 'AT+CCHC', 'AT+CGLA') and args == '?':
+        return family
+    if family == 'AT+CCHO' and re.fullmatch(r'"(?:[0-9a-fA-F]{2}){5,16}"', args):
+        return family
+    if family == 'AT+CCHC' and re.fullmatch(r'[1-9]|1[0-9]', args):
+        return family
+    if family == 'AT+CGLA':
+        match = re.fullmatch(r'(?:[1-9]|1[0-9]),([0-9]{1,4}),"((?:[0-9a-fA-F]{2})+)"', args)
+        if match and int(match[1]) == len(match[2]):
+            return family
+    raise RuntimeError('malformed lpac command')
+
+
+def read_lpac(binary, at, command):
+    if command not in (('chip', 'info'), ('profile', 'list')):
+        raise ValueError('Only inventory commands are supported')
+    master, slave = os.openpty()
+    try:
+        tty.setraw(slave)
+        env = dict(PATH='/usr/bin:/bin', LPAC_APDU='at', LPAC_APDU_AT_DEVICE=os.ttyname(slave))
+        with tempfile.TemporaryFile(dir='/run') as output, subprocess.Popen(
+            [binary, *command], env=env, stdout=output, stderr=subprocess.DEVNULL
+        ) as child:
+            try:
+                deadline = time.monotonic() + 50
+                buf = b''
+                while child.poll() is None:
+                    if time.monotonic() > deadline:
+                        raise TimeoutError('eSIM query timed out')
+                    if not select.select([master], [], [], 0.1)[0]:
+                        continue
+                    buf += os.read(master, 4096)
+                    if len(buf)>8192:
+                        raise RuntimeError('unexpected lpac request length')
+                    while b'\n' in buf:
+                        line, buf = buf.split(b'\n',1)
+                        cmd = line.strip().decode('ascii')
+                        if not cmd:
+                            continue
+                        family = command_family(cmd)
+                        try:
+                            final, responses = at.cmd(cmd, 10, quiet=True)
+                        except Exception:
+                            raise RuntimeError(f'{family} timed out') from None
+                        # lpac v2.3.0 at_expect only handles literal OK and ERROR.
+                        if final != 'OK':
+                            if family != 'AT+CCHC':
+                                print(f'{family} refused',flush=True)
+                            os.write(master,b'\r\nERROR\r\n')
+                            continue
+                        for reply in responses:
+                            if family=='AT+CCHO' and re.fullmatch(r'[1-9]|1[0-9]',reply):
+                                reply='+CCHO: '+reply
+                            if family=='AT+CGLA' and re.fullmatch(r'[0-9]+, *"?[a-fA-F0-9]+"?',reply):
+                                reply='+CGLA: '+reply
+                            if reply.startswith(family[2:]+':'):
+                                reply = re.sub(r'^\+(CCHO|CGLA):\s*',r'+\1: ',reply)
+                                reply = re.sub(r',\s+',',',reply)
+                                os.write(master, reply.encode('ascii')+b'\r\n')
+                        os.write(master,b'OK\r\n')
+                if child.returncode!=0:
+                    output.seek(0)
+                    msg=output.read()
+                    for phase in (b'es10c_get_eid',b'connect',b'channel',b'init',b'profile_info'):
+                        if phase in msg:
+                            print('failed phase:',phase.decode(),flush=True)
+                    raise RuntimeError('lpac '+command[0]+' failed')
+                output.seek(0)
+                return json.load(output)['payload']
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+    finally:
+        os.close(master)
+        os.close(slave)

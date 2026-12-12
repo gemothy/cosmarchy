@@ -34,11 +34,11 @@ What is running now on the Cosmo, and the file that makes each piece work. Users
 - `services/wifi/cosmo-bringup-remote.sh` as root: loads `btif`, `wmt_drv`, `wmt_chrdev_wifi`, `wlan_drv_gen3`, copies firmware from the vendor partition and NVRAM from nvdata (read-only mounts), then `echo 1 > /dev/wmtWifi`.
 - `services/wifi/cosmo-wifi-join.sh <SSID> <PSK>` joins with NetworkManager.
 - NVRAM copies are never committed. They hold radio calibration.
-- Boot-time replay of the bring-up is a systemd oneshot (`cosmo-wifi.service`) that is not in this repo yet.
+- Boot-time replay of the bring-up is a systemd oneshot (`cosmo-wifi.service`) under `services/device/etc/systemd/system/`.
 
 ## Remote access
 
-- USB gadget: `services/usb-gadget/fix-and-ssh.sh` on the Mac. The Mac's Ethernet Gadget service must have no router, or it becomes the default route and kills Wi-Fi.
+- USB gadget: `services/usb-gadget/fix-and-ssh.sh <USB-interface> <Mac-IPv4> <Cosmo-IPv4> <SSH-user>` on the Mac. Use distinct addresses in the same /24 subnet. The Mac's Ethernet Gadget service must have no router, or it becomes the default route and kills Wi-Fi.
 - Tailscale: static `tailscale` 1.106.4 arm64 in `/usr/local/sbin`, since pacman's sandbox fails on this kernel (no Landlock). `DisableSandbox` must sit under `[options]` in `/etc/pacman.conf`.
 - SSH is key-only.
 

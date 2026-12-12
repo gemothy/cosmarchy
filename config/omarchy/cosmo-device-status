@@ -1,0 +1,85 @@
+#!/usr/bin/python3 -I
+"""JSON bridge for the existing QuickShell controls. Never forward raw modem output."""
+import json
+import re
+import subprocess
+import sys
+
+
+def read_cover(action):
+    if action not in ('status', 'auto', 'on', 'off', 'wake', 'toggle', 'cat', 'cosmorca'):
+        raise ValueError()
+    p = subprocess.run(['/usr/local/bin/cosmarchy-cover', action], capture_output=True,
+                       text=True, timeout=14)
+    if p.returncode:
+        return dict(available=False, label='Cover unavailable')
+    state = dict(v.split('=', 1) for v in p.stdout.split() if '=' in v)
+    if state.get('requested') == 'recovery':
+        return dict(available=False, label='Controller recovery')
+    mode = state.get('policy')
+    if mode not in ('on', 'off', 'auto') or state.get('requested') not in ('on','off'):
+        return dict(available=False, label='Lid closed or sleeping')
+    on = state['requested'] == 'on'
+    charging = state.get('charging') == 'True'
+    selection = {}
+    if state.get('selectable') == '1' and state.get('companion') in ('cat', 'cosmorca'):
+        selection = dict(companion=state['companion'], synced=on and
+                         state['companion'] == state.get('applied') and state.get('link') == 'responsive')
+    if on and state.get('link') in ('waking', 'stale'):
+        label = 'Waking…' if state['link'] == 'waking' else 'No reply · try Wake'
+        return dict(available=True, label=label, on=False, policy=mode, charging=charging, **selection)
+    label = 'On' if on else 'Off'
+    if mode == 'auto':
+        label = 'Auto · ' + label.lower() + (' · charging' if charging else ' · battery')
+    else:
+        label += ' · manual'
+    return dict(available=True, label=label, on=on, policy=mode, charging=charging, **selection)
+
+
+def result(kind, report):
+    if 'Radio offline' not in report or 'Six partition checksums unchanged. End stage: idle' not in report:
+        return 'Check incomplete'
+    if kind == 'sim':
+        match = re.search(r'^SIM status: (READY|SIM PIN|SIM PUK)$', report, re.M)
+        if match:
+            return {'READY':'Ready · offline', 'SIM PIN':'PIN required', 'SIM PUK':'PUK required'}[match[1]]
+    if kind == 'esim' and 'eUICC returned a valid-length EID' in report:
+        values = [re.search('^'+key+r': (\d+)$', report, re.M)
+                  for key in ('Stored eSIM profiles','Enabled','Disabled')]
+        if all(values):
+            total, enabled, disabled = [int(x[1]) for x in values]
+            if total == enabled + disabled:
+                tests = re.search(r'^Test profiles: (\d+)$', report, re.M)
+                if tests and int(tests[1]):
+                    count = int(tests[1])
+                    if count > total:
+                        return 'Check incomplete'
+                    if count == total:
+                        return f'{count} test profile{"s" if count != 1 else ""} · {enabled} enabled'
+                    return f'{total} total · {count} test · {enabled} enabled'
+                return f'{total} profile{"s" if total!=1 else ""} · {enabled} enabled'
+    return 'Check incomplete'
+
+
+def inventory(kind):
+    if kind not in ('sim','esim'):
+        raise ValueError()
+    p = subprocess.run(['/usr/bin/sudo','-n','/usr/local/bin/cosmarchy-radio',kind],
+                       text=True, capture_output=True, timeout=200)
+    if p.returncode:
+        return dict(label='Permission needed' if 'password is required' in p.stderr else 'Check failed · retry')
+    return dict(label=result(kind,p.stdout))
+
+
+if __name__ == '__main__':
+    try:
+        _, scope, action = sys.argv
+        if scope == 'cover':
+            data = read_cover(action)
+        elif scope == 'inventory':
+            data = inventory(action)
+        else:
+            raise ValueError()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        data = dict(available=False,label='Unavailable')
+    print(json.dumps(data))

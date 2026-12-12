@@ -1,0 +1,40 @@
+#!/bin/bash
+# Make power-profiles-daemon's profiles do something on the Cosmo: ppd has
+# only its placeholder driver here, so watch ActiveProfile and apply settings.
+#   power-saver: cap both CPU clusters at 1.42 GHz, Wi-Fi power save on
+#   balanced/performance: full CPU clocks, Wi-Fi power save off (Omarchy default)
+
+SAVER_MAX_KHZ=1417000
+
+set_cpu_max() {
+  for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    local max=$(<"$p/cpuinfo_max_freq")
+    local want=${1:-$max}
+    (( want > max )) && want=$max
+    echo "$want" > "$p/scaling_max_freq"
+  done
+}
+
+set_wifi_ps() {
+  for dev in $(iw dev 2>/dev/null | awk '/Interface/ {print $2}'); do
+    iw dev "$dev" set power_save "$1" 2>/dev/null
+  done
+}
+
+apply() {
+  local profile
+  profile=$(powerprofilesctl get 2>/dev/null) || return
+  [[ $profile == "${last:-}" ]] && return
+  last=$profile
+  case $profile in
+    power-saver) set_cpu_max "$SAVER_MAX_KHZ"; set_wifi_ps on ;;
+    *)           set_cpu_max;                  set_wifi_ps off ;;
+  esac
+  echo "applied profile: $profile"
+}
+
+apply
+gdbus monitor --system --dest net.hadess.PowerProfiles --object-path /net/hadess/PowerProfiles |
+  while read -r line; do
+    [[ $line == *ActiveProfile* ]] && apply
+  done

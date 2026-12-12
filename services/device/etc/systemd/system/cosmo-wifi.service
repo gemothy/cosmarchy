@@ -1,0 +1,14 @@
+[Unit]
+Description=Cosmo MediaTek Wi-Fi bringup
+After=network-pre.target systemd-modules-load.service
+Before=NetworkManager.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/cosmo-wifi-up
+ExecStop=/bin/bash -c 'echo 0 > /dev/wmtWifi 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Disconnect the built-in g_ether USB gadget (setup-only; port stays charge/host capable)
+After=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for u in /sys/class/udc/*; do echo disconnect > "$u/soft_connect"; done'
+ExecStop=/bin/sh -c 'for u in /sys/class/udc/*; do echo connect > "$u/soft_connect"; done'
+
+[Install]
+WantedBy=multi-user.target

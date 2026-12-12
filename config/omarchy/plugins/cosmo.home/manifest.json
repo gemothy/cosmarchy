@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "cosmo.home",
+  "name": "Home screen",
+  "version": "1.0.0",
+  "author": "cosmo",
+  "description": "PDA-style Today screen on the desktop: clock, weather, battery, 7-day agenda (Google Calendar via iCal), to-dos and notes from ~/Documents/PDA",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": { "service": "Home.qml", "barWidget": "Button.qml" },
+  "barWidget": {
+    "displayName": "Home",
+    "description": "Show the Today screen over your apps",
+    "category": "Productivity",
+    "allowMultiple": false
+  }
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Clamp mt6370 charge current to battery max (PPS workaround)
+
+[Service]
+ExecStart=/usr/local/bin/cosmo-charge-clamp
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

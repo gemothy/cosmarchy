@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+"""Control the open-lid cover without opening the MCU's serial port."""
+import socket
+import sys
+cmd = sys.argv[1] if len(sys.argv) == 2 else 'status' if len(sys.argv) == 1 else ''
+if cmd not in ('on','off','auto','toggle','wake','cat','cosmorca','status'):
+    sys.exit('Usage: cosmarchy-cover [auto|on|off|toggle|wake|cat|cosmorca|status]')
+try:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as sock:
+        sock.settimeout(12)
+        sock.connect('/run/cosmarchy-cover/control')
+        sock.sendall(cmd.encode())
+        reply = sock.recv(512).decode()
+        if not reply or reply.startswith('error'):
+            sys.exit(reply or 'No reply from cosmo-cover')
+        print(reply)
+except OSError as exc:
+    sys.exit('Cover service unavailable: '+str(exc))

@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Detect and clear a latched XOFF on the MT6771 UART1 (/dev/ttyS1, MMIO 0x11003000).
+
+Background: serial8250_set_sleep() reads "EFR" before switching LCR to 0xBF, so it really reads
+IIR (0xC1 when idle) and writes that into EFR. EFR bit0 enables XON2/XOFF2 receive compare, and
+XOFF2 resets to 0x00. Any 0x00 byte received in that window latches the MTK "XOFF status"
+(MCR[7], visible only with EFR[4]=1). The latch survives EFR=0, close/reopen, and termios
+changes, and it blocks TX (TX FIFO never drains, LSR stays 0x00).
+
+Recovery: with the port open and the TX FIFO flushed, switch to 300 baud and enable internal
+loopback (no pin activity). Set XON1=0xFF and EFR=ECB|XON1/XOFF1-compare, then pulse a break
+for ~1 bit (3.3 ms). RX decodes start bit + 0xFF = XON1, which clears the latch. Then restore
+EFR=0, XON/XOFF regs=0, MCR, LCR, and termios. Writes only to UART1 registers. Needs root.
+
+usage: uart1-xoff-recover.py [--check]   exit 0 = TX ok/recovered, 1 = latched (check) or failed
+"""
+import fcntl, mmap, os, struct, sys, termios, time
+
+BASE, DEV = 0x11003000, "/dev/ttyS1"
+LCR, MCR, LSR, EFR, XON1, XON2, XOFF1, XOFF2 = 0x0C, 0x10, 0x14, 0x08, 0x10, 0x14, 0x18, 0x1C
+
+
+def main():
+    check_only = "--check" in sys.argv
+    fd = os.open(DEV, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)  # keeps UART1 clock on
+    saved = termios.tcgetattr(fd)
+    mf = os.open("/dev/mem", os.O_RDWR | os.O_SYNC)
+    m = mmap.mmap(mf, 0x1000, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE, offset=BASE)
+    r = lambda o: struct.unpack("<I", m[o:o + 4])[0]
+
+    def w(o, v):
+        m[o:o + 4] = struct.pack("<I", v)
+
+    def latched():
+        lcr = r(LCR)
+        w(LCR, 0xBF); efr = r(EFR); w(EFR, efr | 0x10); w(LCR, lcr)
+        mcr = r(MCR)
+        w(LCR, 0xBF); w(EFR, efr); w(LCR, lcr)
+        return bool(mcr & 0x80)
+
+    try:
+        if not latched():
+            print("UART1: no XOFF latch, TX ok")
+            return 0
+        print("UART1: XOFF latched (MCR[7]=1)")
+        if check_only:
+            return 1
+        termios.tcflush(fd, termios.TCIOFLUSH)  # empty TX FIFO -> nothing leaks to the pin
+        a = termios.tcgetattr(fd)
+        a[0] = 0; a[1] = 0; a[3] = 0
+        a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[4] = a[5] = termios.B300
+        termios.tcsetattr(fd, termios.TCSANOW, a)
+        lcr, mcr = r(LCR), r(MCR)
+        w(LCR, 0xBF); w(XON1, 0xFF); w(XON2, 0x13); w(XOFF1, 0x13); w(XOFF2, 0x13); w(EFR, 0x12); w(LCR, lcr)
+        w(MCR, mcr | 0x10); time.sleep(0.05)            # internal loopback
+        t = time.perf_counter(); w(LCR, lcr | 0x40)     # ~1 bit low at 300 baud -> 0xFF char
+        while time.perf_counter() - t < 0.0033:
+            pass
+        w(LCR, lcr); time.sleep(0.06)
+        w(MCR, mcr)
+        w(LCR, 0xBF); w(EFR, 0x00); w(XON1, 0); w(XON2, 0); w(XOFF1, 0); w(XOFF2, 0); w(LCR, lcr)
+        termios.tcflush(fd, termios.TCIFLUSH)            # drop the looped-back 0xFF
+        ok = not latched()
+        print("UART1: recovery", "succeeded" if ok else "FAILED")
+        return 0 if ok else 1
+    finally:
+        termios.tcsetattr(fd, termios.TCSANOW, saved)
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

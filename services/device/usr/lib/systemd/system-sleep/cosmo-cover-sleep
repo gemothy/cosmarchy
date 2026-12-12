@@ -1,0 +1,8 @@
+#!/bin/sh
+# Let cosmo-cover finish waking/setting up the cover display (lid just closed),
+# then stop it transmitting while the system sleeps.
+case "$1" in
+  pre)  i=0; while [ -e /run/cosmo-cover.busy ] && [ $i -lt 80 ]; do sleep 0.1; i=$((i+1)); done
+        touch /run/cosmo-cover.sleeping; sleep 0.3 ;;
+  post) rm -f /run/cosmo-cover.sleeping ;;
+esac
