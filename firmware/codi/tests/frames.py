@@ -10,9 +10,9 @@ host.fd = -1
 host.drained = lambda: True
 env = Codi.handle.__globals__
 emit = sys.stdout.buffer.write
-def check(ms, lit=True, charge=True, touch=False, alert=False, key=False):
+def check(ms, lit=True, charge=True, touch=False, reacting=False, key=False):
     # Start near the 32-bit MCU tick rollover.
-    emit(b'T' + struct.pack('>I4B', (0xfffff000 + ms) & 0xffffffff, touch+2*key, lit, charge, alert))
+    emit(b'T' + struct.pack('>I4B', (0xfffff000 + ms) & 0xffffffff, touch+2*key, lit, charge, reacting))
 
 def refresh(charging, left=None, closed=False):
     host.lid_closed = closed
@@ -57,9 +57,11 @@ with patch('os.path.exists',return_value=False), patch('os.write',send):
         if ms and ms%20000 == 0:
             refresh(True)
         check(ms)
-    check(120000,touch=True,alert=True)
+    check(120000,touch=True,reacting=True)
     refresh(True)
-    check(120100,alert=True)
+    check(120100,touch=True,reacting=True)
+    check(120950,touch=True,reacting=True)
+    check(121000,touch=True)
     check(122500)
     refresh(False,30)
     check(142500,charge=False)

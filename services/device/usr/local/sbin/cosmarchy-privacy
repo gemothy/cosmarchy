@@ -1,0 +1,167 @@
+#!/usr/bin/python3 -I
+"""Root-owned, boot-scoped radio lock for the NT36672 reference device."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+ROOT=Path('/run/cosmarchy-private')
+STATE=Path('/run/cosmarchy-privacy-state')
+RF=Path('/sys/class/rfkill')
+GUARD='cosmarchy-privacy-guard.service'
+ENV={'PATH':'/usr/bin:/usr/sbin:/bin:/sbin','LC_ALL':'C'}
+
+
+def run(*args,timeout=18,required=True,data=None):
+    r=subprocess.run(args,input=data,env=ENV,text=True,stdout=subprocess.PIPE,
+                     stderr=subprocess.DEVNULL,timeout=timeout)
+    if required and r.returncode:
+        raise RuntimeError(args[0]+' failed')
+    return r.stdout.strip()
+
+
+def state(value):
+    tmp=STATE.with_suffix('.tmp')
+    tmp.write_text(value+'\n')
+    tmp.chmod(0o644)
+    tmp.replace(STATE)
+
+
+def active(unit):
+    return run('systemctl','show','--value','-p','ActiveState',unit,required=False) in ('active','activating','reloading')
+
+
+def blocked(kind):
+    paths=[p for p in RF.glob('rfkill*') if (p/'type').read_text().strip()==kind]
+    return all((p/'soft').read_text().strip()=='1' for p in paths)
+
+
+def modem_idle():
+    if Path('/dev/wwan0at0').exists() or any(Path('/sys/class/net').glob('ccmni*')):
+        return False
+    if not Path('/sys/module/cosmo_md1').exists():
+        return True
+    return 'stage: idle' in Path('/sys/kernel/debug/cosmo-md1/status').read_text().splitlines()
+
+
+def gps_idle():
+    return (not any(Path('/dev').glob('gnss*')) and not Path('/dev/stpgps').exists()
+            and not Path('/sys/module/cosmo_gnss').exists() and not Path('/dev/cosmo-gnss').exists())
+
+
+def enforce():
+    for kind in ('wlan','bluetooth','wwan','gps'):
+        if not blocked(kind):
+            run('rfkill','block',kind)
+    if os.access('/dev/rfkill',os.F_OK) and os.stat('/dev/rfkill').st_mode & 0o022:
+        run('chmod','go-w','/dev/rfkill')
+    wifi=Path('/sys/class/net/wlan0/operstate')
+    return (all(blocked(k) for k in ('wlan','bluetooth','wwan','gps'))
+            and (not wifi.exists() or wifi.read_text().strip()=='down')
+            and not active('cosmo-wifi.service') and not active('bluetooth.service')
+            and not active('gpsd.service') and modem_idle() and gps_idle())
+
+
+def guard():
+    last=''
+    while ROOT.is_dir():
+        try:
+            value='on' if enforce() else 'partial'
+        except Exception:
+            value='partial'
+        if value!=last:
+            state(value)
+            last=value
+        time.sleep(3)
+
+
+def snapshot():
+    return dict(wifi=active('cosmo-wifi.service'), bluetooth=active('bluetooth.service'),
+                wifi_enabled=run('nmcli','radio','wifi')=='enabled',
+                powered='powered' in run('btmgmt','info',required=False).split('current settings:')[-1].split('\n')[0].split(),
+                socket=active('systemd-rfkill.socket'),
+                acl=run('getfacl','-cp','/dev/rfkill'),
+                blocked={k:blocked(k) for k in ('wlan','bluetooth','wwan','gps')})
+
+
+def enable():
+    if ROOT.exists():
+        run('systemctl','start',GUARD)
+        return
+    if (ROOT.parent/'cosmarchy-restoring').exists():
+        raise RuntimeError('restore incomplete')
+    saved=snapshot()
+    ROOT.mkdir(mode=0o700)
+    (ROOT/'before').write_text(json.dumps(saved))
+    state('blocking')
+    # Keep the block out of systemd's on-disk rfkill settings.
+    run('systemctl','stop','systemd-rfkill.socket','systemd-rfkill.service')
+    run('chmod','go-w','/dev/rfkill')
+    run('systemctl','stop','bluetooth.service','gpsd.socket','gpsd.service')
+    run('rfkill','block','bluetooth')
+    run('rfkill','block','wlan')
+    run('systemctl','stop','cosmo-wifi.service',timeout=45)
+    units=run('systemctl','list-units','--plain','--no-legend','--state=active,activating',
+              'cosmarchy-phone@*.service','cosmarchy-cellular.service',
+              'cosmarchy-offline.service','cosmarchy-esim-install.service')
+    stop=[line.split()[0] for line in units.splitlines() if line.strip()]
+    if stop:
+        run('systemctl','stop',*stop,timeout=175)
+    gate=Path('/sys/module/cosmo_gnss/parameters/allow_open')
+    if gate.exists():
+        gate.write_text('0')
+    run('systemctl','start',GUARD)
+    for _ in range(20):
+        if STATE.read_text().strip() in ('on','partial'):
+            return
+        time.sleep(.2)
+    raise RuntimeError('guard did not start')
+
+
+def disable():
+    if not ROOT.exists() and not (ROOT.parent/'cosmarchy-restoring').exists():
+        state('off')
+        return
+    run('systemctl','stop',GUARD)
+    state('restoring')
+    old=ROOT.parent/'cosmarchy-restoring'
+    if ROOT.exists():
+        ROOT.rename(old)
+    saved=json.loads((old/'before').read_text())
+    if saved['wifi']:
+        run('systemctl','start','cosmo-wifi.service',timeout=45)
+    for kind,was in saved['blocked'].items():
+        if not was:
+            run('rfkill','unblock',kind)
+    run('nmcli','-w','8','radio','wifi','on' if saved['wifi_enabled'] else 'off')
+    if saved['bluetooth']:
+        run('systemctl','start','bluetooth.service')
+        if not saved['powered']:
+            run('btmgmt','power','off',required=False)
+    run('setfacl','--set-file=-','/dev/rfkill',data=saved['acl']+'\n')
+    if saved['socket']:
+        run('systemctl','start','systemd-rfkill.socket')
+    (old/'before').unlink()
+    old.rmdir()
+    state('off')
+
+
+if __name__=='__main__':
+    if os.getuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in ('on','off','guard'):
+        sys.exit(2)
+    if sys.argv[1]=='guard':
+        guard()
+    else:
+        with open('/run/cosmarchy-privacy.lock','a') as handle:
+            fcntl.flock(handle,fcntl.LOCK_EX)
+            try:
+                if sys.argv[1]=='on':
+                    enable()
+                else:
+                    disable()
+            except Exception:
+                state('partial')
+                raise

@@ -13,6 +13,7 @@ Item {
   readonly property color accent: Theme.Color.accent
   readonly property string font: Style.font.family
 
+  readonly property real parentSpace: Math.max(52, parent.height - 6)
   property bool blinking: false
   readonly property string mood: (blinking && home.pipMood === "idle") ? "blink" : home.pipMood
   readonly property bool orca: home.character === "cosmorca"
@@ -79,7 +80,7 @@ Item {
 
       Item {
         id: body
-        width: bubble.visible || c.home.pipAsking ? 52 : Math.min(80, c.width * 0.42)
+        width: bubble.visible || c.home.pipAsking ? 52 : Math.floor(Math.min(100, c.width * 0.50, parentSpace))
         height: width
         anchors.verticalCenter: parent.verticalCenter
         Item {

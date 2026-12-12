@@ -73,5 +73,31 @@ class QuickSettings(unittest.TestCase):
                                     capture_output=True, text=True, timeout=14)
 
 
+
+
+class CellularBridge(unittest.TestCase):
+    @patch('subprocess.run')
+    def test_missing_service(self, run):
+        run.return_value.stdout = 'LoadState=not-found\nActiveState=inactive'
+        run.return_value.returncode = 0
+        self.assertFalse(bridge['cellular']('status')['available'])
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn('sudo', run.call_args.args[0][0])
+
+    @patch('subprocess.run')
+    def test_no_arbitrary_unit_actions(self, run):
+        with self.assertRaises(ValueError):
+            bridge['cellular']('enable')
+        run.assert_not_called()
+
+    @patch('subprocess.run')
+    def test_stale_state_does_not_override_inactive(self, run):
+        run.return_value.stdout = 'LoadState=loaded\nActiveState=inactive'
+        run.return_value.returncode = 0
+        with patch('builtins.open') as op:
+            self.assertFalse(bridge['cellular']('status')['running'])
+            op.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

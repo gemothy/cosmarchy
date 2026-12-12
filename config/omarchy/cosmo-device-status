@@ -71,11 +71,47 @@ def inventory(kind):
     return dict(label=result(kind,p.stdout))
 
 
+def cellular(action):
+    unit = 'cosmarchy-cellular.service'
+    if action not in ('status','start','stop'):
+        raise ValueError()
+    if action != 'status':
+        proc = subprocess.run(['/usr/bin/sudo','-n','/usr/bin/systemctl','--no-block',action,unit],
+                              capture_output=True, timeout=6)
+        if proc.returncode:
+            return dict(available=False, label='Action failed')
+    info = subprocess.run(['/usr/bin/systemctl','show','-p','LoadState,ActiveState',unit],
+                          text=True, capture_output=True, timeout=4)
+    if info.returncode or 'LoadState=loaded' not in info.stdout.splitlines():
+        return dict(available=False, label='Offline checks')
+    status = dict(line.split('=',1) for line in info.stdout.splitlines())['ActiveState']
+    if status in ('inactive','failed'):
+        return dict(available=True, running=False,
+                    label='Data off' if status == 'inactive' else 'Connection failed')
+    data = dict(available=True, running=True, label='Starting modem…')
+    if status == 'deactivating':
+        return dict(data, label='Disconnecting…', stopping=True)
+    try:
+        with open('/run/cosmarchy-cellular/state') as stream:
+            current = json.load(stream)
+        data['label'] = current['label']
+        if current.get('online'):
+            size = int(current['used'])
+            signal = current.get('signal')
+            bars = '· Signal unknown' if signal is None else f'· Signal {signal}/31'
+            data.update(online=True, label=f"LTE {bars} · {size/1000000:.2f} MB")
+    except (OSError, ValueError, KeyError):
+        pass
+    return data
+
+
 if __name__ == '__main__':
     try:
         _, scope, action = sys.argv
         if scope == 'cover':
             data = read_cover(action)
+        elif scope == 'cellular':
+            data = cellular(action)
         elif scope == 'inventory':
             data = inventory(action)
         else:

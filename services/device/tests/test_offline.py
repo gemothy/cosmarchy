@@ -41,6 +41,24 @@ class OfflineCleanup(unittest.TestCase):
             inspect(False,{'before':1})
         self.m.modem_off.assert_called_once()
 
+    def test_no_data_callback_for_locked_sim(self):
+        start=Mock()
+        self.m.AT.return_value.cmd.return_value=('OK',['+CPIN: SIM PIN'])
+        with self.assertRaisesRegex(RuntimeError,'locked'):
+            inspect(False,{'before':1},start)
+        start.assert_not_called()
+        self.m.modem_off.assert_called_once()
+
+    def test_data_exception_still_powers_off(self):
+        start=Mock(side_effect=TimeoutError)
+        self.m.AT.return_value.cmd.return_value=('OK',['+CPIN: READY'])
+        with self.assertRaises(TimeoutError):
+            inspect(False,{'before':1},start)
+        start.assert_called_once_with(self.m.AT.return_value)
+        self.m.AT.return_value.close.assert_called_once()
+        self.m.modem_off.assert_called_once()
+        self.m.nv_sums.assert_called_once()
+
     def test_cancel_after_switch(self):
         self.switch.side_effect=lambda _:offline['request_stop'](signal.SIGTERM,None)
         with self.assertRaises(InterruptedError):

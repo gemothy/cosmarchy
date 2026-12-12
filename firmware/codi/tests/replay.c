@@ -14,6 +14,7 @@ uint32_t HAL_GetTick(void) { return tick; }
 void panel_set_brightness(uint8_t b) { bright = b != 0; }
 bool panel_refresh_busy(void) { return false; }
 void panel_present(const void *p) { assert(p == panel_fb || p == panel_fb2); draws++; }
+bool touch_valid(void){ return true; }
 bool touch_read(uint16_t *x, uint16_t *y) { *x = *y = 1; return pressed; }
 
 int main(void) {
@@ -46,10 +47,11 @@ int main(void) {
             ui_poll();
             assert(bright == packet[5] && enabled == bright);
             assert(host.charging == packet[6]);
-            assert(alert == packet[7]);
+            assert(reacting == packet[7]);
             checks++;
         }
     }
     assert(draws > 100 && checks > 100);
     printf("%u timing checks, %u frames presented\n",checks,draws);
 }
+void call_action(uint32_t token, uint8_t action) { (void)token; (void)action; assert(0); }

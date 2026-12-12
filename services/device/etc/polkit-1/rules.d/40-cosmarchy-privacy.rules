@@ -1,0 +1,12 @@
+// The runtime marker lives in root-owned /run and disappears on reboot.
+polkit.addRule(function(action, subject) {
+    if (["org.freedesktop.NetworkManager.enable-disable-wifi",
+         "org.freedesktop.NetworkManager.enable-disable-wwan"].indexOf(action.id) < 0)
+        return;
+    try {
+        if (polkit.spawn(["/usr/bin/test", "-d", "/run/cosmarchy-private"]) === "")
+            return polkit.Result.NO;
+    } catch (e) {
+        // No active lock. Use the system policy.
+    }
+});

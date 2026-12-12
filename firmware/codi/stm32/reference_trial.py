@@ -13,7 +13,7 @@ import time
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parent
-STOCK=Path('/var/lib/cosmarchy/cover/reference-stock/stock')
+STOCK=ROOT/'stock' if (ROOT/'stock').is_dir() else Path('/var/lib/cosmarchy/cover/reference-stock/stock')
 if os.getuid()!=0 or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in (ROOT,HERE,STOCK)):
     raise SystemExit('requires a private reference installation')
 sys.path.insert(0,str(HERE))
@@ -26,6 +26,10 @@ VERSION='firmware=V1.1.1.16 resource=R1.1.1.14'
 APP='Cosmo_firmware-stem_ospi2_1_1_1_16.bin'
 CANDIDATE='d1af6c95f76e56c6491e2ad8cba93e1d8b9dc8a19891fec1d9ff2c650ba803d1'
 COMPANIONS='b81600f0dd1633c771bcf657a1e1e2307f181ff0e97cfb9e5cbf69d3f0d2e48f'
+CALLS='d7a58088c2e856cf56c56c49c17d5949edeec117a9e013978783c850dff0f9c3'
+CALLER_ID='30e57b3bc8e9ceaf0697ada40bc742e41217fc0c1034a4b2f5941094582593b0'
+PLAY='e212ec809dcb5fa154c1cbc3a62a8bef52132cc592df762f90fb0c9153c7c432'
+GUARD='151b196767b5c49775d26a0067d29065d63cdabcc6230b802be477d07592eb74'
 PASS=ROOT/'stock-restored'
 def power():
     idle()
@@ -121,7 +125,7 @@ def boot_check(name):
             check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on' in s,'trial failed')
 
 def main():
-    check(len(sys.argv)==2 and sys.argv[1] in ('stock','trial','repair','rollback','upright','companions'),'invalid action')
+    check(len(sys.argv)==2 and sys.argv[1] in ('stock','trial','repair','rollback','upright','companions','calls','callerid','guard','play'),'invalid action')
     action=sys.argv[1]
     check(os.uname().release=='6.18.58-cosmo' and Path('/sys/firmware/devicetree/base/model').read_bytes()==b'MT6771V/CT\0','wrong unit')
     check(Path('/sys/firmware/devicetree/base/modem@10014000/compatible').read_bytes()==b'cosmo,mt6771-md1-draft\0','unexpected DT')
@@ -137,6 +141,44 @@ def main():
         s=status()
         check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s,'expected active trial')
         check(hashlib.sha256((ROOT/'orbit-watch.bin').read_bytes()).hexdigest()=='c5c13aae7b3eb9e1dc15d4f6a20a1e15542a496ff4e05c6b35589d64d5238e58','first trial missing')
+    if action=='play':
+        s=status()
+        check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s
+              and 'link=responsive' in s and 'selectable=1 calls=1 callerid=1' in s,'expected active call display')
+        check(not Path('/dev/wwan0at0').exists(),'modem active')
+        check(hashlib.sha256((ROOT/'orbit-guard-fw.bin').read_bytes()).hexdigest()==GUARD,'guard backup missing')
+        check(PASS.read_text()==FILES[APP][1],'stock rehearsal missing')
+        data=(ROOT/'orbit-play-fw.bin').read_bytes()
+        check(hashlib.sha256(data).hexdigest()==PLAY,'wrong wink build')
+        name='Cosmo_firmware-orbit.bin'
+    if action=='guard':
+        s=status()
+        check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s
+              and 'link=responsive' in s and 'selectable=1 calls=1 callerid=1' in s,'expected caller ID build')
+        check(not Path('/dev/wwan0at0').exists(),'modem active')
+        check(hashlib.sha256((ROOT/'orbit-id-fw.bin').read_bytes()).hexdigest()==CALLER_ID,'caller ID backup missing')
+        check(PASS.read_text()==FILES[APP][1],'stock rehearsal missing')
+        data=(ROOT/'orbit-guard-fw.bin').read_bytes()
+        check(hashlib.sha256(data).hexdigest()==GUARD,'wrong guard build')
+        name='Cosmo_firmware-orbit.bin'
+    if action=='callerid':
+        s=status()
+        check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s
+              and 'link=responsive' in s and 'selectable=1 calls=1 callerid=0' in s,'expected active call build')
+        check(hashlib.sha256((ROOT/'orbit-calls.bin').read_bytes()).hexdigest()==CALLS,'call backup missing')
+        check(PASS.read_text()==FILES[APP][1],'stock rehearsal missing')
+        data=(ROOT/'orbit-id-fw.bin').read_bytes()
+        check(hashlib.sha256(data).hexdigest()==CALLER_ID,'wrong caller ID build')
+        name='Cosmo_firmware-orbit.bin'
+    if action=='calls':
+        s=status()
+        check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s
+              and 'link=responsive' in s and 'selectable=1 calls=0' in s,'expected active companion build')
+        check(hashlib.sha256((ROOT/'orbit-companions.bin').read_bytes()).hexdigest()==COMPANIONS,'companion backup missing')
+        check(PASS.read_text()==FILES[APP][1],'stock rehearsal missing')
+        data=(ROOT/'orbit-calls.bin').read_bytes()
+        check(hashlib.sha256(data).hexdigest()==CALLS,'wrong call build')
+        name='Cosmo_firmware-orbit.bin'
     if action=='companions':
         s=status()
         check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s

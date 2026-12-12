@@ -1,6 +1,6 @@
-# Cosmarchy firmware • NT36672 reference unit • 11 December 2026
+# Cosmarchy firmware • NT36672 reference unit • 12 December 2026
 
-The reference unit runs Omarchy on 6.18.58-cosmo. Linux booted three times with the new MD1 node. The kernel executable, command line, initramfs, overlay partition and Android boot slot were left intact. Android was not boot-tested. This is an experimental single-device build.
+The reference unit runs Omarchy on 6.18.58-cosmo. Linux booted three times with the new MD1 node. The kernel executable, command line, initramfs, overlay partition and Android boot slot were left intact. The owner subsequently booted Android and confirmed LTE signal on the activated SIM. This is an experimental single-device build.
 
 Recovery paths below are examples. The private directories and original images are specific to the reference phone. The published scripts use descriptive directory names and retain the reference hash checks. They will not work on a fresh installation. Keep your own backup locations private.
 
@@ -8,7 +8,7 @@ Recovery paths below are examples. The private directories and original images a
 
 Open the existing Quick Settings widget. Tap **Cover display** to toggle it. Hold the tile or tap its arrow for **Auto**, **Wake**, **Keep on** and **Turn off**. Wake starts the automatic timer again. With In Orbit running and the lid open, the tile shows **Waking…** until the controller requests its display settings and Linux sends a reply. After three seconds without that exchange, or 30 seconds without a refresh, it shows **No reply · try Wake**. The controls remain available. This checks communication only. The controller cannot confirm visible brightness. Stock firmware continues to show the requested state. Charging, manual off and the unplugged timer were checked on the reference phone.
 
-Open **SIM & eSIM** and tap a card to run an offline check. Opening the menu only reads cover status and the original desktop settings. Results stay in the panel until refreshed or the shell restarts. Both physical SIM readiness and read-only eUICC inventory were verified. These checks do not confirm carrier service.
+Open **Mobile data & SIMs** (or **SIM & eSIM** without the LTE service) and tap Physical SIM or eSIM for an offline check. Opening the menu reads local status and never powers up MD1. Results stay in the panel until refreshed or the shell restarts. Both physical SIM readiness and read-only eUICC inventory were verified. These checks do not confirm carrier service.
 
 The reference install maps config/omarchy/plugins/cosmo.toggles to ~/.config/omarchy/plugins/cosmo.toggles and installs cosmo-toggles and cosmo-device-status from config/omarchy into ~/.local/bin as executables. It reuses the existing shell.json widget placement and theme. It requires the cover daemon and CLI. Offline checks require noninteractive access to the installed root-owned radio wrapper. The original panel and toggle script are backed up on this unit under ~/.config/omarchy/backups/firmware-EXAMPLE. Restore those two files and run `omarchy-restart-shell` to revert the UI.
 
@@ -52,11 +52,66 @@ The offline helper refuses to start when MD1 is loaded but its state cannot be r
 
 ### One supervised radio observation
 
-On 11 December the owner authorized one observation with an unactivated physical SIM. The isolated helper verified the AT-only configuration and flight mode before briefly enabling radio reception and registration. Both CEREG and CREG went from 2 (searching) to 3 (registration denied). CSQ changed from unknown to 11 and then 12. This confirms a signal reading. It does not identify the network or establish why registration failed. There was no APN setup, Linux cellular interface, data session request, call, text or eSIM change. The toolbar remains offline.
+On 11 December the owner authorized one observation with an unactivated physical SIM. The isolated helper verified the AT-only configuration and flight mode before briefly enabling radio reception and registration. Both CEREG and CREG went from 2 (searching) to 3 (registration denied). CSQ changed from unknown to 11 and then 12. This confirms a signal reading. It does not identify the network or establish why registration failed. There was no APN setup, Linux cellular interface, data session request, call, text or eSIM change. Those inventory actions remain offline.
 
 The five-second wait for the final flight-mode response timed out. The separate shutdown path ran and the kernel logged a requested power-off. The observation unit exited with an error after 32.7 seconds total. MD1 returned to idle, both data flags were disabled, the AT port disappeared and all six calibration checksums matched. A subsequent normal offline physical SIM check independently confirmed flight mode, SIM readiness, unchanged calibration and idle shutdown. This was a separate modem start. The original transition to flight mode remains unconfirmed.
 
-Keep the lid open during diagnostics. The helper inhibits sleep and refuses a busy modem. It is incompatible with a concurrent ModemManager session. No subscription activation, successful network registration, calls, texts, mobile data, IMS, emergency calling or profile provisioning has been verified. Do not rely on this build for phone service.
+Keep the lid open during diagnostics. The helper inhibits sleep and refuses a busy modem. It is incompatible with a concurrent ModemManager session. Two-way voice audio, texts, IMS, emergency calling and profile provisioning remain unverified. Do not rely on this build for phone service.
+
+## Experimental mobile data
+
+On 12 December an activated Lucky Mobile physical SIM registered on the home network under Linux. CEREG and CREG changed from 2 to 1. The modem assigned an IPv4 address. The only route in a separate network namespace led to 1.1.1.1 through ccmni0. Ping received a reply and a TCP handshake on port 443 succeeded. Flight mode was confirmed, MD1 returned to idle and six calibration hashes matched.
+
+Two preceding attempts with the network stage disabled returned registration denied, including one with the same APN. Both flight-mode commands timed out before hardware shutdown. The working trial started the network stage **after HS2 and before registration**. This is a reproducible sequence to investigate, with no established cause for the earlier rejections.
+
+### Using the switch
+
+1. Use an activated physical Lucky Mobile SIM. This build sets the [Lucky Mobile APN](https://www.luckymobile.ca/support/phone/access-point-name) to `connect` in a temporary Linux modem working copy. No eSIM profile is selected or modified.
+2. Open **Mobile data & SIMs** from the right toolbar. Tap **Turn on mobile data**, then confirm within eight seconds. Apps may use paid data. The panel reports the raw CSQ reading and total interface bytes for this session in decimal MB. Your carrier’s accounting can differ.
+3. Turn data off before running either offline check. The systemd unit also conflicts with sleep and does not start at boot. After sleep or a connection drop, start a fresh session manually.
+
+The desktop route uses metric 1050, behind the reference Wi-Fi route at 600. DNS stays with the existing desktop resolver. A virtual-link test on the Cosmo verified route selection, fallback, Wi-Fi recovery and teardown on a simulated roaming indication. The service requires home registration and stops on observed registration loss. This does not guarantee protection from roaming charges. A follow-up live test passed a DNS query and HTTPS HEAD in the isolated namespace. With the desktop service running, Wi-Fi initially had priority. Disabling Wi-Fi moved the IPv4 route to ccmni0. The desktop resolved example.org and received HTTP 200 over HTTPS. The interface counted 8,081 bytes at the sample point. This is not a billing total. Restoring Wi-Fi returned traffic to wlan0 while the cellular service was still active. The session then shut down with flight mode verified and six unchanged calibration checksums. Long sessions and other carriers remain untested.
+
+### Reference integration
+
+The cellular helper and updated offline helper live beside `cosmo-lte` in the private MD1 directory. They share the modem lock, volatile boot metadata, SIM readiness checks and shutdown path. The static unit in `services/device/etc/systemd/system` runs the desktop mode. Install the matching `cosmo-device-status` and `cosmo.toggles/Panel.qml` together. The reference user already has permission to start and stop the unit. Opening the panel requires no elevated permissions.
+
+Use `sudo bash services/device/tests/route-cellular.sh` on the configured reference system for the virtual-link test. It does not access the modem. A separate probe for live DNS and HTTPS uses paid data and requires explicit consent. Run only with the desktop session off, the lid open and the modem idle.
+
+```sh
+sudo systemd-run --quiet --wait --collect --pipe --unit=cosmarchy-cellular-probe \
+  -p RuntimeDirectory=cosmarchy-cellular-probe \
+  systemd-inhibit --what=sleep --mode=block --why=LTE-test \
+  /usr/bin/python3 -I -B /var/lib/cosmarchy/md1/cellular.py probe
+```
+
+### Sleep ordering
+
+Run `sudo bash services/device/tests/sleep-cellular.sh` on the reference phone. The test checks the installed service’s ordering and conflict with sleep and verifies that systemd suspend follows the sleep target. It then exercises the installed connection code using a fake modem and virtual interfaces in private network namespaces. A temporary inert target stands in for sleep. The test checks both directions of the dependency graph and compares monotonic timestamps to ensure the worker and its post-stop command finish before the target activates. The real machine stays awake.
+
+On the reference Cosmo this passed during network search and after connection. An earlier test using a dynamically created service in place of a preloaded target allowed that service to start before teardown. Only the preloaded target test verified the dependency graph. The following live check requested sleep from an active LTE session.
+
+On 12 December, Linux brought down LTE, confirmed flight mode and completed the calibration checks before systemd entered suspend. The configured left USB Ethernet gadget kept MTU3 busy and two kernel suspend attempts failed with error -16. Temporarily disconnecting the gadget in software allowed s2idle to complete. The new `cosmo-gadget-sleep` hook automates that step only for a configured g_ether link in device mode. It restores the link after wake if the role and function still match. Host mode and inactive links are left alone.
+
+The manual retry and the installed hook both passed. In both cases the modem stayed off on resume, Wi-Fi returned and the cover reported the selected companion. The final wake IRQ mapped to the USB-C controller. These were brief sleep cycles with the cable attached. A subsequent isolated LTE probe passed DNS and HTTPS and both offline inventory operations succeeded. The 43 baseline checks passed. The extended audit passed 48 of 49 checks on that boot because the kernel retained the two earlier failed attempts.
+
+On a fresh boot, the LTE service was inactive and MD1 was unloaded. The first session validated the live bootloader table, reached the connected state, confirmed flight mode and returned MD1 to idle before suspend. The system slept for 38 seconds in s2idle. It resumed with Wi-Fi preferred, the USB link restored, the cover synchronized and paid data off. The post-sleep audit passed all 49 checks with one successful suspend and zero failures on this boot. The temporary USB boot override was consumed. The ordinary gadget disconnect service remains enabled for future boots.
+
+### Interrupted sessions
+
+The desktop unit runs an additional cleanup command after its worker exits. The worker creates a private marker after acquiring the SIM lock and checking that MD1 is idle. Only a matching systemd invocation can use the marker. Cleanup reacquires the SIM lock, checks for other modem managers, powers down an abandoned MD1 session, removes its temporary firmware link and verifies the six calibration hashes. The working copy and marker are in the unit’s temporary runtime directory. No automatic redial occurs.
+
+A disposable systemd test on the Cosmo forced a simulated worker to exit with status 42. The post-stop process saw the matching marker, exercised the shutdown path against a simulated modem and verified the data flag was cleared. This test did not interrupt the hardware radio. To repeat, place a copy of `services/device/tests/crash-cellular.py` beside disposable copies of `cellular.py`, `offline.py` and `cosmo-lte` in a private root-owned directory. Run from there as root.
+
+```sh
+test_unit=cosmo-crash-test-$$
+systemd-run --unit="$test_unit" --wait --collect --pipe \
+  -p SuccessExitStatus=42 -p RuntimeDirectory="$test_unit" \
+  -p "ExecStopPost=/usr/bin/python3 -I -B $PWD/crash-cellular.py stop" \
+  /usr/bin/python3 -I -B "$PWD/crash-cellular.py" start
+```
+
+Run `sudo bash services/device/check-reference.sh` after shutdown. It accepts the named recovery directories or one unambiguous original directory per bundle and verifies the pinned hashes. Never post raw modem logs, calibration files or identifiers.
 
 ## Controller status and recovery
 
@@ -139,3 +194,39 @@ Astro Cat. The final choice was Cosmorca in Auto, retained after shell reload.
 The controller reports its selected character over UART. Physical brightness
 and touch response require a visual check. The reference smoke test now checks
 the live selection, both image backups, and the cover control and service hashes.
+
+## Phone and cover controls
+
+Open **Quick Settings → Phone**. Tap **Start phone** to put the physical SIM online. This is a separate mode from mobile data. Stop either one before starting the other. Enter a number with the keyboard or keypad, then tap **Call** and confirm. The Lucky key only fills the number. **Off** stops the phone service. A registered phone can receive calls while Linux is awake. Suspending shuts it down.
+
+Phone supports experimental handset routing. Close the lid and listen at the slits beside CODI at the Enter-key end. Speak toward the Esc end. A single sustained touch no longer requests hangup during an active call on the guarded release. Emergency calling is unavailable. Wake on incoming calls remains unverified. Do not rely on this build for telephone service.
+
+The initial outgoing test to Lucky Mobile’s automated line on 12 December went from ready to dialing to active for three seconds and then ended. The worker returned to flight mode, six calibration hashes matched and MD1 reached idle. No speech was captured or played. This test did not establish VoLTE or two-way audio.
+
+A second test connected to the automated line for about nine seconds. Both directions of Hostless_Speech were running. MD1 acknowledged speech on and off. After hangup the four modem mixer routes were off, both PCM streams and the speech port were closed, and the six calibration hashes still matched. No call audio was recorded. Neither the acknowledgements nor the PCM state establish audible two-way speech.
+
+In a later manual call the tester confirmed clear audio at the outside earpiece. Both streams ran and the receiver, earpiece and built-in microphone showed powered routes. This does not confirm what a remote listener hears. Two earlier attempts received a local end request during dialing. The source of those requests was not recorded.
+
+After the manual call the service exited with a runtime error. Speech turned off, the routes closed and calibration checks passed. The cause is unknown. The updated worker separates unsolicited NO CARRIER from query responses, allows time for network re-registration after hangup, and reports exception locations without message text. Startup and shutdown passed after the change. Remote hangup still needs a live retest.
+
+The worker uses Python dbus to block logind lid suspend and sleep during dialing, ringing and connected calls. The desktop still locks. A simulated call on the device acquired and released the inhibitor. An unplugged closed-lid call remains untested. This does not wake a sleeping phone for incoming calls.
+
+The [upstream speech implementation](https://github.com/atzandrew/cosmo-linux618/blob/cc03e07b5be3d1e756fa98dbf076eeb9add35590/rootfs/usr/local/sbin/cosmo-voice) supplies the protocol and route settings. Cosmarchy follows the Phone worker’s call state. Only an active call connects the handset. The worker takes a temporary mixer snapshot, suspends the internal PipeWire sink, selects the Enter-end receiver and AIN0 microphone, starts both directions on card cosmo device 7 at 8 kHz, and waits for the speech acknowledgement. This requires libasound, amixer, pactl, runuser and Python gpiod v2. The route is fixed to the handset. A busy codec or failed speech setup stops the call. On teardown, the helper closes the streams, releases the receiver, restores saved controls and resumes the sink. The systemd cleanup hook can replay the snapshot after interruption.
+
+The right toolbar uses the user executable `cosmo-phone` and the systemd template `cosmarchy-phone@.service`. The worker `phone.py` and its required `voice.py` live beside the updated cellular helper in the root-only MD1 directory. Phone mode keeps the network interface down in a private namespace. The UI sends digits on standard input and a per-user local socket. The user-readable runtime status includes phase, elapsed time and a caller field. During incoming ringing, the worker reads the number from the modem call list and checks for privacy indications. The outer display shows this number publicly when the cover advertises caller ID support. Private and missing numbers have distinct fallbacks. Once ringing ends, the worker clears the caller field. There is no contact lookup or call history. Live incoming calls supplied caller ID. The desktop watches for creation and replacement of the runtime status even with the toolbar closed. A real call opened the incoming panel and both audio streams started on answer. A short-lived token binds each cover gesture to the displayed state. The listener only accepts answer and end from the cover.
+
+### In Orbit call screen
+
+The initial call overlay flash replaced only the internal CODI application with the 27,512-byte build `d7a58088c2e856cf56c56c49c17d5949edeec117a9e013978783c850dff0f9c3`. The bootloader acknowledged 27 blocks and reported successful programming. Both startup checks returned a responsive link, the selected companion and call support. The updated device audit also checks the caller ID build and live capability. There was no flash readback.
+
+The subsequent caller ID application was 28,176 bytes with SHA-256 `30e57b3bc8e9ceaf0697ada40bc742e41217fc0c1034a4b2f5941094582593b0`. The bootloader acknowledged all 28 blocks. Both startup checks reported `callerid=1` and the 55 device checks passed. These checks verify the archived image and controller behavior without flash readback.
+
+Double-tap to answer an incoming call. Hold continuously for 1.2 seconds to decline while ringing. To hang up once connected, tap, lift briefly and hold the same spot for 1.2 seconds. Lift your finger between actions. A short tap alone has no effect. The screen returns to its usual policy when the call ends or the host stops refreshing it.
+
+With the lid closed and external power connected, a simulated incoming call on the physical cover produced Answer, then End 32 seconds later. The second incoming simulation produced Decline. The modem stayed off throughout. Live incoming calls connected on the activated physical SIM. Confirming speech intelligibility in both directions and remote hangup remains outstanding. To rehearse with the phone and data services off, use the following from the checkout on the matching reference device.
+
+```sh
+sudo systemd-run --collect --unit=cosmarchy-call-demo \
+  -p RuntimeDirectory=cosmarchy-phone-demo -p RuntimeDirectoryMode=0700 \
+  -p RuntimeMaxSec=400s /usr/bin/python3 -I -B "$PWD/services/device/tests/cover-call-demo.py"
+```

@@ -27,7 +27,7 @@ Starlight at [13904f6](https://github.com/atzandrew/starlight-codi/tree/13904f67
 
 Use a fresh clone of Starlight, check out the full commit above and initialize its pinned submodules. Run `python3 stm32/prepare.py /path/to/fresh/starlight` from this directory, then build there with `make` using arm-none-eabi GCC and newlib. The preparation script modifies that disposable checkout. The original cat build linked the vector table at 0x08080000, with 24,004 bytes of application flash, two 257,280-byte buffers and a 16 KiB stack reservation. The initial image appeared upside down on this unit. The second image reverses both pixel axes.
 
-The development application receives time, battery and lid frames. A tap triggers the local message animation. No notification content crosses the link. On wake, the board requests command 130 for the standard timeout and sends command 0x434f4449 with the four ASCII bytes ORBT and version byte 3. The Linux service answers that exact request with the same prefix, a one-byte charging flag and a big-endian 32-bit remaining lifetime in milliseconds, followed by a one-byte closed-lid flag and a companion byte (0 for Astro Cat, 1 for Cosmorca). The controller replies with PET and the applied byte. Version 2 requests omit the character and version 1 also omits the lid flag. The old battery packet remains unchanged. The stock controller never needs to understand this extension.
+The development application receives time, battery and lid frames. Outside calls, tapping the awake companion triggers a wink and a floating pixel heart. Holding a finger down does not repeat the reaction. No notification content crosses the link. On wake, the board requests command 130 for the standard timeout and sends command 0x434f4449 with the four ASCII bytes ORBT and version byte 3. The Linux service answers that exact request with the same prefix, a one-byte charging flag and a big-endian 32-bit remaining lifetime in milliseconds, followed by a one-byte closed-lid flag and a companion byte (0 for Astro Cat, 1 for Cosmorca). The controller replies with PET and the applied byte. Version 2 requests omit the character and version 1 also omits the lid flag. The old battery packet remains unchanged. The stock controller never needs to understand this extension.
 
 With the lid open, Linux refreshes every 20 seconds. Keepalives preserve the animation phase and touch effects. On battery, the service caps the deadline at the remaining part of 30 seconds. When charging, a missed connection causes the display to blank after 60 seconds without refresh. Touch does not extend an explicit host timeout. The last 2.5 seconds of a timed wake show the sleep scene. The UI stops polling touch when blank. The owner confirmed the 30-second timeout and wake on reconnect on the reference phone. The missed-refresh deadline and touch timing were checked in simulation.
 
@@ -95,3 +95,25 @@ The service saves the selection in `/var/lib/cosmarchy/cover/companion` and
 replays it on wake. A dark cover stays dark. Cosmorca is the default when no valid selection is saved. An explicit Astro Cat choice survives restarts.
 Older controllers keep their original controls with switching disabled.
 The reference recovery bundle is specific to the tested device.
+
+## Call overlay
+
+The call build advertises command 0x43414c4c with the two bytes V2 on display refresh. Only after that handshake does the Linux cover daemon send session 1 updates with a seven-byte header. The first byte selects idle (0), incoming (1), connected (2) or outgoing (3). A big-endian 32-bit nonzero state token and 16-bit elapsed seconds follow. A zero state clears the overlay. The normal cover timeout continues underneath it.
+
+The screen sends back the current token and an action byte, 1 for answer or 2 for decline or end. Both the host and phone worker check the token. A held contact at transition must release before input is armed. Two short taps answer an incoming call. A continuous 1.2-second hold declines an incoming call. Ending an active call requires a tap followed by a hold. Gestures are sent once per state, and an overlay with no update expires after four seconds. V1 controllers receive only the header. For V2, incoming frames can append an optional plus sign and 1–15 ASCII digits, or P for private. Missing or malformed identity shows UNKNOWN. The controller clears the identity on expiry or a state change.
+
+See [hardware verification and limits](../../docs/firmware.md#phone-and-cover-controls).
+
+### Guarded handset gesture
+
+The reference controller accepted all 28 blocks of the 28,376-byte application and passed both startup checks. Its SHA-256 is `151b196767b5c49775d26a0067d29065d63cdabcc6230b802be477d07592eb74`. The previous V2 image used hold anywhere to hang up. Both versions use double tap to answer and hold to decline an incoming call. When dialing or connected, tap for 40–350 ms, lift for 70–650 ms, then hold near that spot for 1.2 seconds to end. A continuous press by itself, an invalid touch reading, a second finger, a slide beyond 56 pixels on either axis or a new call token cancels the sequence.
+
+![Simulated active call with the tap then hold instruction](../../docs/images/cover-guard.png)
+
+### Companion wink
+
+![Cosmorca winks and sends up a heart on tap](../../docs/images/cover-wink.gif)
+
+A tap while awake starts a one-second local reaction. The clock and charging status keep updating. Calls take priority and use the guarded gestures above.
+
+Two clean builds produced the same 28,560-byte application with SHA-256 `e212ec809dcb5fa154c1cbc3a62a8bef52132cc592df762f90fb0c9153c7c432`. The reference controller acknowledged 28 blocks and passed both startup checks. The animation above comes from the renderer.

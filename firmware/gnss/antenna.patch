@@ -1,0 +1,91 @@
+--- a/platform/wmt_plat_alps.c
++++ b/platform/wmt_plat_alps.c
+@@ -1360,9 +1360,7 @@
+-	struct pinctrl_state *gps_lna_init;
+-	struct pinctrl_state *gps_lna_oh;
+-	struct pinctrl_state *gps_lna_ol;
+-	struct pinctrl *consys_pinctrl;
+-
+-	WMT_PLAT_PR_DBG("ENTER++\n");
+-	consys_pinctrl = mtk_wcn_consys_get_pinctrl();
+-	if (!consys_pinctrl) {
+-		WMT_PLAT_PR_ERR("get consys pinctrl fail\n");
++	/* MT6771 Cosmo: global power on/off already selects LNA low.
++	 * GPS-only transitions must retain the active CONSYS bus mux.
++	 */
++	struct pinctrl *ctl;
++	struct pinctrl_state *pins;
++
++	if (state == PIN_STA_INIT || state == PIN_STA_DEINIT)
+@@ -1370,38 +1368,9 @@
+-	}
+-
+-	gps_lna_init = pinctrl_lookup_state(consys_pinctrl, "gps_lna_state_init");
+-	if (IS_ERR(gps_lna_init)) {
+-		WMT_PLAT_PR_ERR("Cannot find gps lna pin init state!\n");
+-		return 0;
+-	}
+-
+-	gps_lna_oh = pinctrl_lookup_state(consys_pinctrl, "gps_lna_state_oh");
+-	if (IS_ERR(gps_lna_oh)) {
+-		WMT_PLAT_PR_ERR("Cannot find gps lna pin oh state!\n");
+-		return 0;
+-	}
+-
+-	gps_lna_ol = pinctrl_lookup_state(consys_pinctrl, "gps_lna_state_ol");
+-	if (IS_ERR(gps_lna_ol)) {
+-		WMT_PLAT_PR_ERR("Cannot find gps lna pin ol state!\n");
+-		return 0;
+-	}
+-
+-	switch (state) {
+-	case PIN_STA_INIT:
+-	case PIN_STA_DEINIT:
+-		pinctrl_select_state(consys_pinctrl, gps_lna_init);
+-		WMT_PLAT_PR_DBG("set gps lna to init\n");
+-		break;
+-	case PIN_STA_OUT_H:
+-		pinctrl_select_state(consys_pinctrl, gps_lna_oh);
+-		WMT_PLAT_PR_DBG("set gps lna to oh\n");
+-		break;
+-	case PIN_STA_OUT_L:
+-		pinctrl_select_state(consys_pinctrl, gps_lna_ol);
+-		WMT_PLAT_PR_DBG("set gps lna to ol\n");
+-		break;
+-	default:
+-		WMT_PLAT_PR_WARN("%d mode not defined for  gps lna pin !!!\n", state);
+-		break;
+-	}
++	if (state != PIN_STA_OUT_H && state != PIN_STA_OUT_L)
++		return -EINVAL;
++	ctl = mtk_wcn_consys_get_pinctrl();
++	if (IS_ERR_OR_NULL(ctl))
++		return -ENODEV;
++	pins = pinctrl_lookup_state(ctl, state == PIN_STA_OUT_H ? "on-gps" : "on");
++	if (IS_ERR(pins))
++		return PTR_ERR(pins);
++	return pinctrl_select_state(ctl, pins);
+--- a/core/wmt_ctrl.c
++++ b/core/wmt_ctrl.c
+@@ -1084,11 +1084,5 @@
+-	WMT_DBG_FUNC("ctrl GPS_LNA(%d)\n",
+-		      (pData->au4CtrlData[0] == 0) ? PIN_STA_DEINIT : PIN_STA_OUT_H);
+-	iret =
+-	    wmt_plat_gpio_ctrl(PIN_GPS_LNA,
+-			       (pData->au4CtrlData[0] == 0) ? PIN_STA_DEINIT : PIN_STA_OUT_H);
+-
+-	if (iret) {
+-		WMT_WARN_FUNC("ctrl GPS_SYNC(%d) fail!(%d) ignore it...\n",
+-					  (pData->au4CtrlData[0] == 0) ? PIN_STA_DEINIT : PIN_STA_OUT_H, iret);
+-	}
+-	return 0;
++	iret = wmt_plat_gpio_ctrl(PIN_GPS_LNA,
++				  pData->au4CtrlData[0] ? PIN_STA_OUT_H : PIN_STA_OUT_L);
++	if (iret)
++		WMT_WARN_FUNC("GPS antenna state failed (%d)\n", iret);
++	return iret;
+--- a/core/wmt_func.c
++++ b/core/wmt_func.c
+@@ -536,0 +537,2 @@
++		if (iRet && wmt_func_gps_pre_off(pOps, pConf))
++			WMT_ERR_FUNC("GPS startup rollback failed\n");

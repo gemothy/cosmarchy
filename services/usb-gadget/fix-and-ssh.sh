@@ -27,4 +27,13 @@ if [[ $iface == "$default_if" ]]; then
   exit 1
 fi
 sudo ifconfig "$iface" inet "$host/24" up
-exec ssh -b "$host" -l "$login" "$phone"
+# The reference phone retains the same trusted host key after the port change.
+# Do not fall back to password authentication or another route.
+route_if=$(route -n get "$phone" | awk '/interface:/{print $2}')
+if [[ $route_if != "$iface" ]]; then
+  echo "Phone route does not use the selected USB interface" >&2
+  exit 1
+fi
+exec ssh -p "${COSMO_SSH_PORT:-48222}" -o "HostKeyAlias=$phone" \
+  -o StrictHostKeyChecking=yes -o PreferredAuthentications=publickey \
+  -o ControlMaster=no -o ControlPath=none -b "$host" -l "$login" "$phone"

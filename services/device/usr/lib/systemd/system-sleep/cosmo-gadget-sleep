@@ -1,0 +1,29 @@
+#!/bin/sh
+# A configured MTU3 g_ether link can veto s2idle with EBUSY. Restore only
+# the maintenance link disconnected by this suspend transaction.
+set -eu
+udc=/sys/class/udc/11201000.usb
+role=/sys/class/usb_role/11201000.usb-role-switch/role
+marker=/run/cosmo-gadget-restore
+ethernet_device() {
+    [ "$(cat "$role")" = device ] && [ "$(cat "$udc/function")" = g_ether ]
+}
+case "$1" in
+    pre)
+        rm -f "$marker"
+        ethernet_device || exit 0
+        [ "$(cat "$udc/state")" = configured ] || exit 0
+        touch "$marker"
+        if ! echo disconnect > "$udc/soft_connect"; then
+            rm -f "$marker"
+            exit 1
+        fi
+        sleep 2
+        ;;
+    post)
+        [ -f "$marker" ] || exit 0
+        rm -f "$marker"
+        ethernet_device || exit 0
+        echo connect > "$udc/soft_connect"
+        ;;
+esac

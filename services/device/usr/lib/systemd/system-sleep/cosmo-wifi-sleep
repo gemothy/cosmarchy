@@ -3,6 +3,10 @@
 # Restore only a radio this hook successfully disabled for this sleep.
 export LC_ALL=C
 marker=/run/cosmo-wifi-restore
+if [ -d /run/cosmarchy-private ]; then
+    rm -f "$marker"
+    exit 0
+fi
 case "$1" in
   pre)
     rm -f "$marker" || exit 1

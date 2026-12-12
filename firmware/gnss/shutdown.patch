@@ -1,0 +1,34 @@
+--- a/core/wmt_lib.c
++++ b/core/wmt_lib.c
+@@ -428 +428,5 @@
+-	/* 1. stop: stop running mtk_wmtd */
++	/* Drain the UTC work while the command thread can still reply. */
++	osal_timer_stop_sync(&pDevWmt->utc_sync_timer);
++	cancel_work_sync(&pDevWmt->utcSyncWorker);
++
++	/* Stop the producer before the worker it waits on. */
+@@ -433,0 +438,5 @@
++
++	pThraed->pThread = NULL;
++	osal_thread_destroy(&pDevWmt->worker_thread);
++	osal_timer_stop_sync(&pDevWmt->worker_timer);
++	cancel_work_sync(&pDevWmt->wmtd_worker_thread_work);
+@@ -481,5 +490,10 @@
+-	/* 3. destroy */
+-	iRet = osal_thread_destroy(pThraed);
+-	if (iRet) {
+-		WMT_ERR_FUNC("osal_thread_stop(0x%p) fail(%d)\n", pThraed, iRet);
+-		iResult += 16;
++	/* A pending dump owns its own copy and frees it when run. */
++	if (pDevWmt->wmtd_op_history.queue) {
++		flush_work(&pDevWmt->wmtd_op_history.dump_work);
++		kfree(pDevWmt->wmtd_op_history.queue);
++		pDevWmt->wmtd_op_history.queue = NULL;
++	}
++	if (pDevWmt->worker_op_history.queue) {
++		flush_work(&pDevWmt->worker_op_history.dump_work);
++		kfree(pDevWmt->worker_op_history.queue);
++		pDevWmt->worker_op_history.queue = NULL;
+@@ -1289,0 +1304,2 @@
++		if (osal_thread_should_stop(&pWmtDev->worker_thread))
++			break;

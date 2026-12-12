@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Experimental NT36672 only. The A-die bus and GPS share one pinctrl handle.
+// Use distinct names so legacy WMT cannot select a GPS state at chip shutdown.
+&pio {
+	cosmo_lna_low: gps-lna-low-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO155__FUNC_GPIO155>;
+			bias-disable;
+			output-low;
+		};
+	};
+	cosmo_lna_high: gps-lna-high-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO155__FUNC_GPIO155>;
+			bias-disable;
+			output-high;
+		};
+	};
+};
+
+&consys {
+	pinctrl-names = "on", "off", "on-gps";
+	pinctrl-0 = <&consys_pins_on &cosmo_lna_low>;
+	pinctrl-1 = <&consys_pins_off &cosmo_lna_low>;
+	pinctrl-2 = <&consys_pins_on &cosmo_lna_high>;
+};

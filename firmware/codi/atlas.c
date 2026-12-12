@@ -79,7 +79,7 @@ static void home_orca(int n){
   int f=n-48;
   int depth=f<12?f*f*2:f<27?196:f<39?(39-f)*(39-f)*4/3:wave(f-39,2)*2;
   if(f>=8 && f<34)bubbles(f-8);
-  if(depth<174)orca(96,96+depth,40+f*2,f<12?SLEEP:MESSAGE);
+  if(depth<174)orca(96,96+depth,40+f*2,f<12?SLEEP:PLAY);
   if(f>=11 && f<=27)flukes(f-11);
   water(f);
   if(f<20)splash(f);
@@ -88,7 +88,7 @@ static void home_orca(int n){
  }
  if(n<120){
   int f=n-96;
-  orca(94,116+wave(f*2,6),40+f*2,MESSAGE);
+  orca(94,116+wave(f*2,6),40+f*2,PLAY);
   water(f);
   // A fan of starlight from the blowhole, with staggered arcs.
   for(int k=-3;k<=3;k++){
@@ -101,7 +101,7 @@ static void home_orca(int n){
   return;
  }
  int f=n-120;
- orca(96,95+wave(f*2,5),40+f*2,MESSAGE);
+ orca(96,95+wave(f*2,5),40+f*2,PLAY);
  water(f);
  for(int k=0;k<3;k++){
   int a=f-k*2;
