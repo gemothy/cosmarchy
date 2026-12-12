@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Experimental physical SIM call signaling. No history, no audio routing."""
+"""Experimental physical SIM calls with handset audio. No history or recording."""
 import csv
 import json
 import os
@@ -14,6 +14,7 @@ import sys
 import time
 
 cell = runpy.run_path(str(Path(__file__).with_name('cellular.py')))
+voice = runpy.run_path(str(Path(__file__).with_name('voice.py')))
 hw = cell['hw']
 check, query = hw.check, hw.query
 states = ('active','held','dialing','ringing','incoming','waiting')
@@ -142,7 +143,12 @@ class Line:
                 self.refresh()
 
 
-def serve(at, directory, uid, report):
+def serve(at, directory, uid, report, handset):
+    def publish(phase,seconds,token,caller):
+        # Never connect a ringing, unanswered or held call to the microphone.
+        handset.set_active(phase=='active')
+        report(phase,seconds,token,caller,handset.active)
+
     flag = Path(hw.m.PARAMS,'allow_net')
     line = None
     ns = 'cosmo-phone-'+str(os.getpid())
@@ -171,7 +177,7 @@ def serve(at, directory, uid, report):
             sock.bind(str(path))
             path.chmod(0o600)
             os.chown(path,uid,-1)
-            line = Line(at,report)
+            line = Line(at,publish)
             last_check=0
             while True:
                 hw.checkpoint()
@@ -179,6 +185,7 @@ def serve(at, directory, uid, report):
                     if not line.pending:
                         cell['home'](at)
                     last_check=time.monotonic()
+                handset.pump()
                 line.refresh()
                 at.urc.clear()
                 if select.select([sock],[],[],.6 if line.pending else 1.5)[0]:
@@ -205,13 +212,16 @@ def main():
     directory=Path(f'/run/cosmarchy-phone-{uid}')
     cell['session'].__globals__.update(runtime=directory,owner=directory/'owner')
     if sys.argv[1]=='cleanup':
-        cell['recover']()
+        try:
+            cell['recover']()
+        finally:
+            voice['restore'](directory,uid)
         saved=directory/'namespace'
         if saved.is_file() and re.fullmatch(r'cosmo-phone-[0-9]+',saved.read_text()):
             cell['run']('ip','netns','del',saved.read_text(),required=False)
         return
     check(sys.argv[1]=='run','unknown mode')
-    def report(phase,seconds=0,token=0,caller=''):
+    def report(phase,seconds=0,token=0,caller='',audio=False):
         kind={'incoming':1,'active':2,'held':2,'dialing':3,'ringing':3}.get(phase,0)
         if kind!=1:
             caller=''
@@ -221,15 +231,28 @@ def main():
         tmp.replace(directory/'cover')
         tmp=directory/'status.tmp'
         tmp.touch(mode=0o600)
-        tmp.write_text(json.dumps(dict(phase=phase,seconds=seconds,caller=caller)))
+        tmp.write_text(json.dumps(dict(phase=phase,seconds=seconds,caller=caller,audio=audio)))
         tmp.chmod(0o600)
         os.chown(tmp,uid,-1)
         tmp.replace(directory/'status')
         if seconds==0:
             print('Call state:',phase,flush=True)
+    def ready(at):
+        with voice['Voice'](directory,uid) as handset:
+            serve(at,directory,uid,report,handset)
+
+    def start(before):
+        hw.m.cfg['VOICE']='yes'
+        try:
+            cell['session'](before,False,ready)
+        finally:
+            flag=Path(hw.m.PARAMS,'allow_aud')
+            if flag.exists():
+                flag.write_text('0')
+
     report('starting')
     try:
-        hw.guarded(lambda before:cell['session'](before,False,lambda at:serve(at,directory,uid,report)))
+        hw.guarded(start)
     except InterruptedError:
         pass
     except Exception as exc:

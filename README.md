@@ -88,7 +88,7 @@ The experiment uses [Yang’s MD1 driver](https://github.com/yangzepa/cosmo-linu
 
 ### Phone
 
-The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) supports touch and keyboard dialing. An outgoing test reached the connected state. Voice audio is unavailable. With Linux awake and Phone running, the new cover application can send answer, end and decline gestures. These passed an offline simulation on the physical cover. The caller ID update displays the incoming number on both screens while ringing, including when the lid is closed. Anyone nearby can see the cover. The previews use a fictional number.
+The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) supports touch and keyboard dialing. For experimental handset audio, hold the Enter-key end to your ear and speak toward the Esc end. The mic connects only on an active call. Two-way speech remains unverified. With Linux awake and Phone running, the new cover application can send answer, end and decline gestures. These passed an offline simulation on the physical cover. The caller ID update displays the incoming number on both screens while ringing, including when the lid is closed. Anyone nearby can see the cover. The previews use a fictional number.
 
 <details>
 <summary>See the dialer and incoming call screen</summary>
@@ -96,6 +96,8 @@ The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) suppor
 ![Phone keypad and offline status](docs/images/phone.png)
 
 ![Simulated incoming number on the inside screen](docs/images/phone-incoming.png)
+
+![Connected handset with microphone indicator](docs/images/handset.png)
 
 ![Cover preview with double-tap to answer and hold to decline](docs/images/cover-incoming.png)
 

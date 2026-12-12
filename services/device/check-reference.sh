@@ -60,7 +60,12 @@ check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941f
 md1=/var/lib/cosmarchy/md1
 check "Radio helper offline.py" matches "$md1/offline.py" cb3358677c1f66b1c7de0c45cb8f72c9dac103400ae7b501b922479a8cbd12d5
 check "Radio helper cellular.py" matches "$md1/cellular.py" 73abd40ad76f41f57f89bfa891af85f563bca777e128d56b4f3f25cd9f595dbf
-check "Phone signaling helper" matches "$md1/phone.py" b9bd2b905c3f65ecfd1c9a269c6dee735731247dfeb695dabbca573f27e8ffbf
+check "Phone call helper" matches "$md1/phone.py" ca1de02ab01f44c08e73a16b882d000809e6137aa7b9fb48d94e287587b3d00f
+check "Handset speech helper" matches "$md1/voice.py" 865c2fbcae53dacc3060a11080e19bf491f4e116daf1d4c33455fa08e426bb06
+check "Speech port closed" test ! -e /dev/ccci_aud
+if [[ -e /sys/module/cosmo_md1 ]]; then
+    check "Speech disabled after shutdown" grep -qx N /sys/module/cosmo_md1/parameters/allow_aud
+fi
 check "Phone service template" matches /etc/systemd/system/cosmarchy-phone@.service 0cef429bd1c9a49ea09ee7471b1c4c80b88c552746f939d2850be6aacaa03ffc
 check "Opt-in LTE service" matches /etc/systemd/system/cosmarchy-cellular.service 89a81879733f4be7561824f9ac7e133fa4847789763f5decc1b6d8674d567898
 check "LTE service has no boot target" test "$(systemctl show -p UnitFileState --value cosmarchy-cellular.service)" = static
