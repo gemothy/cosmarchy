@@ -80,9 +80,23 @@ Use `sudo bash services/device/tests/route-cellular.sh` on the configured refere
 
 ```sh
 sudo systemd-run --quiet --wait --collect --pipe --unit=cosmarchy-cellular-probe \
-  -p RuntimeDirectory=cosmarchy-cellular \
+  -p RuntimeDirectory=cosmarchy-cellular-probe \
   systemd-inhibit --what=sleep --mode=block --why=LTE-test \
   /usr/bin/python3 -I -B /var/lib/cosmarchy/md1/cellular.py probe
+```
+
+### Interrupted sessions
+
+The desktop unit runs an additional cleanup command after its worker exits. The worker creates a private marker after acquiring the SIM lock and checking that MD1 is idle. Only a matching systemd invocation can use the marker. Cleanup reacquires the SIM lock, checks for other modem managers, powers down an abandoned MD1 session, removes its temporary firmware link and verifies the six calibration hashes. The working copy and marker are in the unit’s temporary runtime directory. No automatic redial occurs.
+
+A disposable systemd test on the Cosmo forced a simulated worker to exit with status 42. The post-stop process saw the matching marker, exercised the shutdown path against a simulated modem and verified the data flag was cleared. This test did not interrupt the hardware radio. To repeat, place a copy of `services/device/tests/crash-cellular.py` beside disposable copies of `cellular.py`, `offline.py` and `cosmo-lte` in a private root-owned directory. Run from there as root.
+
+```sh
+test_unit=cosmo-crash-test-$$
+systemd-run --unit="$test_unit" --wait --collect --pipe \
+  -p SuccessExitStatus=42 -p RuntimeDirectory="$test_unit" \
+  -p "ExecStopPost=/usr/bin/python3 -I -B $PWD/crash-cellular.py stop" \
+  /usr/bin/python3 -I -B "$PWD/crash-cellular.py" start
 ```
 
 Run `sudo bash services/device/check-reference.sh` after shutdown. It accepts the named recovery directories or one unambiguous original directory per bundle and verifies the pinned hashes. Never post raw modem logs, calibration files or identifiers.

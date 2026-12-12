@@ -59,11 +59,11 @@ check "Original overlay" matches /dev/disk/by-partlabel/dtbo 532e60608ff3516b712
 check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941fc032ad63b188aa2e6c07d667ee8e8dd99ccef71a1d94449
 md1=/var/lib/cosmarchy/md1
 check "Radio helper offline.py" matches "$md1/offline.py" cb3358677c1f66b1c7de0c45cb8f72c9dac103400ae7b501b922479a8cbd12d5
-check "Radio helper cellular.py" matches "$md1/cellular.py" eec446a466ee1b03afc00538db4ddd375dde98ae3b8dbb2b741c02128dbfe1cf
-check "Opt-in LTE service" matches /etc/systemd/system/cosmarchy-cellular.service bd2f783516f15c8a2116498c4e8ef0fc9ae882b91d2f2c765bbd58aa85a2044a
+check "Radio helper cellular.py" matches "$md1/cellular.py" 4189c5c6e73d82f27bbbbe98df134cf4463c9dbe79ab63d99706f604a495f539
+check "Opt-in LTE service" matches /etc/systemd/system/cosmarchy-cellular.service 89a81879733f4be7561824f9ac7e133fa4847789763f5decc1b6d8674d567898
 check "LTE service has no boot target" test "$(systemctl show -p UnitFileState --value cosmarchy-cellular.service)" = static
 check "Radio helper transport.py" matches "$md1/transport.py" 02bdc4e6cceb97979a3ad5cb401d1531f3124686d0c06b2dd8b0e917db4827e7
-check "Radio helper cosmo-lte" matches "$md1/cosmo-lte" 1b2ffce5121a187e08075822e50d6d66d72271b285a6f64ee83899cb48b2b873
+check "Radio helper cosmo-lte" matches "$md1/cosmo-lte" 3b45f8a0268e830c23ccca392874d10b6b34712c9e27af6c06e72e904041d820
 check "Radio helper aw6302.py" matches "$md1/aw6302.py" afc8c6974cd92a085b0e324d7f72cc904ea739ad5f9f091ba04f73af822f37f4
 check "Radio helper cosmarchy-radio" matches "/usr/local/bin/cosmarchy-radio" aeebb2cb0812308ee4e31bf93ef0ef029447d63ae1fde8aa62bb1d4d869b2a85
 check "eSIM inventory binary" matches "$md1/lpac" 8dea55c913f1482f03507ac33d125cc7df36154134e3a887eff9766bac879ac6

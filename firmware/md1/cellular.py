@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Cosmo physical-SIM LTE. Explicit desktop session or isolated test only."""
+import fcntl
 import ipaddress
 import json
 import os
@@ -16,7 +17,11 @@ from types import SimpleNamespace
 hw = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('offline.py'))))
 check, query, checkpoint = hw.check, hw.query, hw.checkpoint
 dev = 'ccmni0'
-state = Path('/run/cosmarchy-cellular/state')
+runtime = Path('/run/cosmarchy-cellular')
+state = runtime / 'state'
+owner = runtime / 'owner'
+lock_path = Path('/run/cosmarchy-sim.lock')
+tags_link = Path('/usr/lib/firmware/cosmo-md1-lk-tags.bin')
 stats = Path('/sys/class/net') / dev / 'statistics'
 
 
@@ -101,6 +106,7 @@ class Bearer:
         query(at, f'AT+EIF={self.ifid},"ifst","up",1')
         at.cmd(f'AT+EPDN={self.aid},"ifst",20', quiet=True)
         home(at)
+        check(not any(lost(line) for line in at.urc), 'bearer lost during setup')
         at.urc.clear()
 
     def release(self, at):
@@ -200,17 +206,61 @@ def connect(at, isolated):
 
 def session(before, isolated):
     # The file server can write to this copy only. Discard attach settings on exit.
-    with tempfile.TemporaryDirectory(prefix='md1-', dir='/run') as tmp:
+    with tempfile.TemporaryDirectory(prefix='md1-', dir=runtime) as tmp:
         original = hw.g['FSDATA']
         shutil.copytree(original + '/data', tmp + '/data', symlinks=True)
         hw.g['FSDATA'] = tmp
         try:
+            # Write only after guarded() acquired the common lock and verified
+            # idle hardware. The token is private to this systemd invocation.
+            if not isolated:
+                token = os.environ['INVOCATION_ID']
+                check(re.fullmatch('[0-9a-f]{32}', token), 'invalid invocation')
+                marker = owner.with_suffix('.new')
+                marker.touch(mode=0o600)
+                marker.write_text(json.dumps(dict(token=token, sums=before)))
+                marker.replace(owner)
             hw.inspect_cards(False, before, lambda at: connect(at, isolated))
+            if not isolated:
+                owner.unlink()
         finally:
             hw.g['FSDATA'] = original
 
 
+def recover():
+    """ExecStopPost after an interrupted desktop session. Never boot MD1."""
+    if not owner.exists():
+        return
+    record = json.loads(owner.read_text())
+    check(record['token'] == os.environ.get('INVOCATION_ID'), 'different session')
+    with lock_path.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for service in ('ModemManager', 'cosmo-lte'):
+            check(run('systemctl', 'is-active', '--quiet', service, required=False).returncode
+                  in (3, 4), 'another modem manager is active')
+        if not hw.idle_or_unloaded() or run('systemctl', 'is-active', '--quiet',
+                                            hw.m.FSUNIT, required=False).returncode == 0:
+            hw.m.modem_off()
+        check(hw.idle_or_unloaded(), 'modem shutdown failed')
+        flag = Path(hw.m.PARAMS, 'allow_net')
+        if flag.exists():
+            flag.write_text('0')
+        if tags_link.is_symlink() and tags_link.readlink() == Path('/run/cosmarchy-md1/lk-tags.bin'):
+            tags_link.unlink()
+        check(not stats.exists() and not Path(hw.m.WWAN_AT).exists(), 'modem port left behind')
+        check(hw.m.nv_sums() == record['sums'], 'calibration changed')
+        owner.unlink()
+        print('Verified modem cleanup after interruption', flush=True)
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['cleanup']:
+        recover()
+        sys.exit(0)
+    if sys.argv[1:] == ['probe']:
+        runtime = Path('/run/cosmarchy-cellular-probe')
+        state = runtime / 'state'
+
     check(sys.argv[1:] in (['probe'], ['desktop']), 'choose probe or desktop')
     report('Starting modem…')
     try:

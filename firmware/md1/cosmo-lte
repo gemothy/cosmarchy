@@ -291,12 +291,16 @@ class AT:
         os.write(self.fd, c.encode() + b"\r")
         got, end = [], time.time() + timeout
         while time.time() < end:
-            for line in self.lines(0.5):
+            batch = self.lines(0.5)
+            for i, line in enumerate(batch):
                 if self.FINAL.match(line):
                     if not quiet:
                         shown = [x for x in got if not x.startswith(PRIVATE)]
                         log("AT", c, "->", line, ("| " + " | ".join(shown)) if shown else "")
                     self.urc += [x for x in got if x.startswith("+C") or x.startswith("+E")]
+                    # One read may carry the response terminator followed by
+                    # bearer events. Keep them for the caller in wire order.
+                    self.urc.extend(x for x in batch[i + 1:] if x.startswith(("+C", "+E")))
                     return line, got
                 if line != c:
                     got.append(line)
