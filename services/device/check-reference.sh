@@ -69,7 +69,7 @@ fi
 check "Phone service template" matches /etc/systemd/system/cosmarchy-phone@.service 0cef429bd1c9a49ea09ee7471b1c4c80b88c552746f939d2850be6aacaa03ffc
 check "Opt-in LTE service" matches /etc/systemd/system/cosmarchy-cellular.service 89a81879733f4be7561824f9ac7e133fa4847789763f5decc1b6d8674d567898
 check "LTE service has no boot target" test "$(systemctl show -p UnitFileState --value cosmarchy-cellular.service)" = static
-check "Radio helper transport.py" matches "$md1/transport.py" b6e70db2655ca9916930bb5a0c0474bf8929729b9f1c6b1980bf7858dd3fcc0a
+check "Radio helper transport.py" matches "$md1/transport.py" a050f7baca8565cd06b52b383c7e81916193695071dd008d2629c7b36c720a4b
 check "Radio helper cosmo-lte" matches "$md1/cosmo-lte" 3b45f8a0268e830c23ccca392874d10b6b34712c9e27af6c06e72e904041d820
 check "Radio helper aw6302.py" matches "$md1/aw6302.py" afc8c6974cd92a085b0e324d7f72cc904ea739ad5f9f091ba04f73af822f37f4
 check "Radio helper cosmarchy-radio" matches "/usr/local/bin/cosmarchy-radio" aeebb2cb0812308ee4e31bf93ef0ef029447d63ae1fde8aa62bb1d4d869b2a85

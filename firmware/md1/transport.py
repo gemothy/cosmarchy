@@ -31,11 +31,29 @@ def read_lpac(binary, at, command):
     return _exchange(binary,at,command)
 
 
+def write_reply(fd, data, timeout=3):
+    # Keep a stalled child from blocking modem cleanup indefinitely.
+    end=time.monotonic()+timeout
+    view=memoryview(data)
+    while view:
+        remaining=end-time.monotonic()
+        if remaining<=0 or not select.select([], [fd], [], remaining)[1]:
+            raise TimeoutError('lpac stopped reading')
+        try:
+            n=os.write(fd,view)
+        except BlockingIOError:
+            continue
+        if not n:
+            raise BrokenPipeError('lpac transport closed')
+        view=view[n:]
+
+
 def _exchange(binary, at, command, *, server=None, secret=None):
     """Run the trusted helper. Keep activation data off argv, disk and the journal."""
     master, slave = os.openpty()
     try:
         tty.setraw(slave)
+        os.set_blocking(master,False)
         env = dict(PATH='/usr/bin:/bin', LPAC_APDU='at', LPAC_APDU_AT_DEVICE=os.ttyname(slave))
         if server is not None:
             env.update(COSMO_HOST=server[0],COSMO_IP=server[1],LPAC_HTTP='curl')
@@ -70,7 +88,7 @@ def _exchange(binary, at, command, *, server=None, secret=None):
                         if final != 'OK':
                             if family != 'AT+CCHC':
                                 print(f'{family} refused',flush=True)
-                            os.write(master,b'\r\nERROR\r\n')
+                            write_reply(master,b'\r\nERROR\r\n')
                             continue
                         for reply in responses:
                             if family=='AT+CCHO' and re.fullmatch(r'[1-9]|1[0-9]',reply):
@@ -80,8 +98,8 @@ def _exchange(binary, at, command, *, server=None, secret=None):
                             if reply.startswith(family[2:]+':'):
                                 reply = re.sub(r'^\+(CCHO|CGLA):\s*',r'+\1: ',reply)
                                 reply = re.sub(r',\s+',',',reply)
-                                os.write(master, reply.encode('ascii')+b'\r\n')
-                        os.write(master,b'OK\r\n')
+                                write_reply(master, reply.encode('ascii')+b'\r\n')
+                        write_reply(master,b'OK\r\n')
                 if child.returncode!=0:
                     output.seek(0)
                     msg=output.read()
