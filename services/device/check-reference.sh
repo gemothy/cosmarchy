@@ -60,7 +60,7 @@ check "MD1 module" matches /var/lib/cosmarchy/md1/cosmo-md1.ko 443a93c9a0aa7941f
 md1=/var/lib/cosmarchy/md1
 check "Radio helper offline.py" matches "$md1/offline.py" 21a0eec4dcc4263d05241eda3fbf0747f311c4840caf77727f9b9836fa1d7b5a
 check "Radio helper cellular.py" matches "$md1/cellular.py" 73abd40ad76f41f57f89bfa891af85f563bca777e128d56b4f3f25cd9f595dbf
-check "Phone call helper" matches "$md1/phone.py" e15bf4d2f4cc4a3cece57c903754fbf242f594f2f87ea94655cf5c21db3dd576
+check "Phone call helper" matches "$md1/phone.py" c572d8656923ac323dda3a1033635965614afc3f44173b49b3d76ea87cb5e7cf
 check "Handset speech helper" matches "$md1/voice.py" 865c2fbcae53dacc3060a11080e19bf491f4e116daf1d4c33455fa08e426bb06
 check "Speech port closed" test ! -e /dev/ccci_aud
 if [[ -e /sys/module/cosmo_md1 ]]; then

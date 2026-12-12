@@ -42,7 +42,7 @@ class PhoneAT(hw.m.AT):
         # A remote hangup can emit NO CARRIER just before a query response.
         # Consume the query's own terminator so it cannot answer the next AT.
         if c.startswith('ATD') or c=='ATA':
-            self.FINAL=hw.m.AT.FINAL
+            self.FINAL=re.compile(r"^(OK|ERROR|[+]CM[ES] ERROR: .*|NO CARRIER|BUSY|NO ANSWER|NO DIALTONE)$")
         else:
             self.FINAL=re.compile(r"^(OK|ERROR|[+]CM[ES] ERROR: .*)$")
         return super().cmd(c,*args,**kwargs)
@@ -110,7 +110,8 @@ class Line:
         self.update('ready')
 
     def update(self, phase, caller='', index=None):
-        if self.phase != phase or self.index != index:
+        if (self.phase != phase or self.index != index or
+                (self.last is not None and caller != self.last[2])):
             self.index=index
             self.changed = time.monotonic()
             self.token = secrets.randbelow(0xffffffff)+1
@@ -146,16 +147,30 @@ class Line:
             if len(parts)!=3 or parts[1]!=str(self.token) or parts[2] not in ('answer','end'):
                 return
             text=parts[2]
-        if text == 'end' and self.pending:
+        if text in ('answer','end'):
+            if not self.pending or (text=='answer' and self.phase!='incoming'):
+                return
+            # A call can be replaced while select() waits for a gesture.
+            # Recheck even if the modem reuses the same call index.
+            token=self.token
+            self.refresh()
+            if self.token!=token or self.index is None:
+                return
+            if text=='answer':
+                query(self.at,'ATA',8)
+                self.refresh()
+                return
+            target=(self.index,self.phase,self.last[2])
             self.update('ending')
             self.at.cmd('AT+CHUP',4,quiet=True)
-            if calls(self.at):
+            remaining=calls(self.at)
+            # ATH is global. Never use it on a newly arrived call.
+            if remaining==[target]:
                 self.at.cmd('ATH',3,quiet=True)
-            check(not calls(self.at),'hangup unconfirmed')
+                remaining=calls(self.at)
+            check(remaining!=[target],'hangup unconfirmed')
             self.update('ended')
-        elif text == 'answer' and self.phase == 'incoming':
-            if [(i,s) for i,s,_ in calls(self.at)] == [(self.index,'incoming')]:
-                query(self.at,'ATA',8)
+            if remaining:
                 self.refresh()
         elif text.startswith('dial ') and self.phase in ('ready','ended','failed','busy'):
             number=text[5:]

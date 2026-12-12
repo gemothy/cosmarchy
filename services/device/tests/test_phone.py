@@ -174,3 +174,39 @@ class HandsetLifecycle(unittest.TestCase):
         with patch('os.write'):
             self.assertEqual(phone['calls'](at),[])
             self.assertEqual(at.cmd('AT+CFUN?',quiet=True),('OK',['+CFUN: 4']))
+
+
+class RaceTests(unittest.TestCase):
+    def test_changed_caller_during_gesture(self):
+        for action in ('answer','end'):
+            at=Mock(urc=[])
+            ring='+CLCC: 1,1,4,0,0,"14165550142",145'
+            at.cmd.side_effect=[('OK',[ring]),('OK',[ring.replace('142','143')])]
+            line=phone['Line'](at,Mock())
+            line.refresh()
+            old=line.token
+            line.command(f'cover:{old}:{action}')
+            self.assertNotEqual(line.token,old)
+            self.assertEqual(line.last[2],'+14165550143')
+            self.assertEqual([c.args[0] for c in at.cmd.call_args_list],['AT+CLCC']*2)
+
+    def test_incoming_after_hangup(self):
+        at=Mock(urc=[])
+        active=('OK',['+CLCC: 1,0,0,0,0'])
+        ring=('OK',['+CLCC: 1,1,4,0,0'])
+        at.cmd.side_effect=[active,active,('OK',[]),ring,ring]
+        line=phone['Line'](at,Mock())
+        line.refresh()
+        line.command('end')
+        self.assertEqual(line.phase,'incoming')
+        self.assertNotIn('ATH',[c.args[0] for c in at.cmd.call_args_list])
+
+    def test_busy_terminators(self):
+        at=phone['PhoneAT'].__new__(phone['PhoneAT'])
+        at.fd=1
+        at.urc=[]
+        for result in ('BUSY','NO ANSWER','NO DIALTONE','NO CARRIER'):
+            at.lines=Mock(side_effect=[[result],[result,'OK']])
+            with patch('os.write'):
+                self.assertEqual(at.cmd('ATD*58259;',quiet=True),(result,[]))
+                self.assertEqual(phone['calls'](at),[])
