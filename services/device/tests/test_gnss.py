@@ -52,3 +52,22 @@ class Receiver(unittest.TestCase):
                 with self.assertRaises(OSError):
                     probe['observe'](1)
             self.assertEqual(gate.read_text(),'0')
+
+    def test_queued_data_without_notification(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            gate=root/'allow_open'
+            gate.write_text('N')
+            (root/'power_fault').write_text('N')
+            sample=packet(b'GPGGA,000000,,,,,0,0')
+            with patch.dict(probe['observe'].__globals__,PARAMS=root), \
+                    patch('os.open',return_value=42),patch('os.close') as close, \
+                    patch('os.read',side_effect=[BlockingIOError(),sample,b'']), \
+                    patch('select.select',return_value=([],[],[])) as wait,patch('builtins.print') as emit:
+                probe['observe'](2)
+            close.assert_called_once_with(42)
+            wait.assert_called_once()
+            self.assertIn('"GGA": 1',emit.call_args.args[0])
+            self.assertEqual(gate.read_text(),'0')

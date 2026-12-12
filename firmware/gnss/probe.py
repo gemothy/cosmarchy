@@ -84,11 +84,12 @@ def observe(seconds):
             gate.write_text('0')
         deadline=time.monotonic()+seconds
         while time.monotonic()<deadline:
-            if not select.select([fd],[],[],max(0,deadline-time.monotonic()))[0]:
-                break
+            # Probe the ring immediately and periodically, including when a
+            # notification preceded callback registration or was lost.
             try:
                 data=os.read(fd,512)
             except BlockingIOError:
+                select.select([fd],[],[],min(.5,max(0,deadline-time.monotonic())))
                 continue
             if not data:
                 break

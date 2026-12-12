@@ -24,7 +24,13 @@ The second argument must be a new directory. The script builds outside the origi
 | common/wmt_drv.ko | bb32dec2e08cf96562d87e3b31151c3de96be201abb8a725f68d0a759aec65b3 |
 | receiver/cosmo_gnss.ko | b649ea11477c68a02d449ad07c7d72e9f7ea4f91cc4c4630b3179e36c4eeeec0 |
 
-## Next hardware check
+## Temporary transport trial
+
+The phone booted the transport-only WMT module once. Its running build ID matched the candidate. The first 30-second receive-only observation opened and closed successfully but returned zero bytes. A 65-second repeat read the ring immediately and every half second even without a wakeup, also returning zero bytes. Both runs closed access again with no reported shutdown fault. Wi-Fi stayed up and Bluetooth reported powered. No raw messages, coordinates or GPS fix were obtained.
+
+The active tree still lacked GPS LNA states and logged a GPS sync warning. These warnings do not establish why the channel stayed silent. The next investigation should distinguish receiver initialization requirements from antenna power. Do not assume the antenna experiment alone will produce NMEA.
+
+## Supervised boot requirements
 
 A supervised trial needs a working left USB link, the original WMT module and recovery access. Changing WMT interrupts Wi-Fi and Bluetooth. **Do not unload the reference WMT module.** Use a one-boot preloader that disarms before insertion and leaves the installed module untouched. Compare the running build ID to the test file, then reboot to restore stock and compare the original ID. Check both radios on each boot. A hang may require a physical reboot.
 
