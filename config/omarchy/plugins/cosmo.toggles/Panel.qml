@@ -22,7 +22,7 @@ Panel {
   readonly property color fg: Theme.Color.foreground
   readonly property color bg: Theme.Color.background
   readonly property color accent: Theme.Color.accent
-  readonly property color dim: Qt.alpha(fg, 0.55)
+  readonly property color dim: Qt.alpha(fg, 0.72)
   readonly property string fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
   // Rounded throughout: the Cosmo's screen has rounded inner corners, and the
   // shell's own corner radius (Hyprland rounding) is 0 here.
@@ -241,7 +241,9 @@ Panel {
   // ---------------------------------------------------------- building blocks
   component Tile: Rectangle {
     id: tile
+    readonly property bool compact: width < root.tileH * 3
     property string icon
+    property string character: ""
     property string label
     property string sub: ""
     property bool on: false
@@ -262,14 +264,26 @@ Panel {
     Rectangle {
       id: badge
       anchors.left: parent.left
-      anchors.leftMargin: Style.space(10)
+      anchors.leftMargin: Style.space(tile.compact ? 6 : 10)
       anchors.verticalCenter: parent.verticalCenter
       width: Math.round(root.tileH * 0.6); height: width
       radius: width / 2
-      color: tile.on ? root.accent : Qt.alpha(root.fg, 0.08)
+      readonly property bool hasArt: portrait.status === Image.Ready
+      color: hasArt ? "transparent" : tile.on ? root.accent : Qt.alpha(root.fg, 0.08)
+      Image {
+        id: portrait
+        anchors.centerIn: parent
+        width: Math.round(root.tileH * 0.78)
+        height: width
+        smooth: false
+        sourceClipRect: Qt.rect(192 * 3, 0, 192, 192)
+        source: tile.character === "cat" || tile.character === "cosmorca" ?
+            Qt.resolvedUrl("../cosmo.home/" + tile.character + ".png") : ""
+      }
       Behavior on color { ColorAnimation { duration: 120 } }
       Text {
         anchors.centerIn: parent
+        visible: !badge.hasArt
         text: tile.icon
         color: tile.on ? root.bg : root.fg
         font.family: root.fontFamily
@@ -278,7 +292,7 @@ Panel {
     }
     Column {
       anchors.left: badge.right
-      anchors.leftMargin: Style.space(9)
+      anchors.leftMargin: Style.space(tile.compact ? 6 : 9)
       anchors.right: moreBox.visible ? moreBox.left : parent.right
       anchors.rightMargin: Style.space(2)
       anchors.verticalCenter: parent.verticalCenter
@@ -315,12 +329,12 @@ Panel {
       anchors.right: parent.right
       anchors.top: parent.top
       anchors.bottom: parent.bottom
-      width: Math.round(root.tileH * 0.34)
+      width: Math.round(root.tileH * (tile.compact ? 0.42 : 0.54))
       Rectangle {
         anchors.fill: parent
         anchors.margins: 4
         radius: root.radius
-        color: moreArea.pressed ? Qt.alpha(root.fg, 0.15) : "transparent"
+        color: moreArea.pressed ? Qt.alpha(root.fg, 0.15) : Qt.alpha(root.fg, 0.045)
       }
       Text {
         anchors.centerIn: parent
@@ -411,6 +425,7 @@ Panel {
         onPressed: function(m) { sl.dragging = true; sl.dragValue = pct(m.x); throttle.restart() }
         onPositionChanged: function(m) { sl.dragValue = pct(m.x); if (!throttle.running) throttle.restart() }
         onReleased: { throttle.stop(); sl.moved(sl.dragValue); sl.dragging = false }
+        onCanceled: { throttle.stop(); sl.dragging = false }
       }
       Timer { id: throttle; interval: 120; onTriggered: sl.moved(sl.dragValue) }
     }
@@ -472,7 +487,7 @@ Panel {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        spacing: root.gap + Style.space(2)
+        spacing: root.gap
 
         // header: title + actions
         Item {
@@ -526,10 +541,11 @@ Panel {
           Tile {
             width: (parent.width - root.gap) / 2
             icon: "󰍹"; label: "Cover display"
+            character: root.cover.companion || ""
             sub: root.cover.label
             on: root.cover.on === true
             hasMore: true
-            onTapped: root.coverAction("toggle")
+            onTapped: if (root.cover.available) root.coverAction("toggle")
             onHeld: root.openPage("cover")
             onMore: root.openPage("cover")
           }
@@ -547,7 +563,7 @@ Panel {
         // sliders
         Rectangle {
           width: parent.width
-          height: sliders.implicitHeight + 2 * Style.space(10)
+          height: sliders.implicitHeight + 2 * Style.space(6)
           radius: root.radius
           color: Qt.alpha(root.fg, 0.045)
           border.width: 1
@@ -555,8 +571,8 @@ Panel {
           Column {
             id: sliders
             anchors.fill: parent
-            anchors.margins: Style.space(10)
-            spacing: Style.space(6)
+            anchors.margins: Style.space(6)
+            spacing: Style.space(2)
             LevelSlider {
               width: parent.width
               icon: "󰃠"
@@ -612,7 +628,9 @@ Panel {
             }
             Text {
               width: parent.width; wrapMode: Text.WordWrap
-              text: devicePage.isCover ? "Auto stays lit while charging and turns off after 30 seconds on battery." :
+              text: devicePage.isCover ? (root.cover.policy === "off" ? "Tap Wake to return to Auto. Your companion will appear on wake." :
+                    root.cover.policy === "on" ? "The cover stays on until you close the lid or choose Auto." :
+                    "Auto stays on while charging and sleeps after 30 seconds on battery.") :
                     "Checks temporarily power the modem in flight mode. Profiles stay unchanged."
               color: root.fg; font.family: root.fontFamily; font.pixelSize: Style.font.bodySmall
             }
@@ -637,7 +655,11 @@ Panel {
               required property var modelData
               width: (devicePage.width - root.gap) / 2
               icon: modelData.icon; label: modelData.name
-              sub: root.radioTask === modelData.key ? "Checking…" : modelData.hint
+              readonly property bool isPet: modelData.key === "cat" || modelData.key === "cosmorca"
+              character: isPet ? modelData.key : ""
+              sub: isPet && on ? (root.cover.synced ? "✓ Home + cover" :
+                    root.cover.on ? "Syncing…" : "Selected · on wake") :
+                    root.radioTask === modelData.key ? "Checking…" : modelData.hint
               on: devicePage.isCover ? (root.cover.policy === modelData.key || root.cover.companion === modelData.key) : root.radioTask === modelData.key
               enabled: devicePage.isCover ? root.cover.available === true : root.radioTask === ""
               opacity: enabled || on ? 1 : 0.6
@@ -650,7 +672,7 @@ Panel {
         }
         Text {
           width: parent.width; wrapMode: Text.WordWrap
-          text: devicePage.isCover ? "Press the same button next to the cover screen again to wake it, or tap Wake here." :
+          text: devicePage.isCover ? "Use the same button beside the cover to turn it off and wake it again." :
                 "Tap either card to refresh its last result. Allow about 15 seconds."
           color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.bodySmall
         }

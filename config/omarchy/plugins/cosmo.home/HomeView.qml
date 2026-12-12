@@ -13,16 +13,16 @@ Item {
 
   readonly property color fg: Theme.Color.foreground
   readonly property color accent: Theme.Color.accent
-  readonly property color muted: Qt.alpha(Theme.Color.foreground, 0.55)
+  readonly property color muted: Qt.alpha(Theme.Color.foreground, 0.72)
   readonly property color line: Qt.alpha(Theme.Color.foreground, 0.12)
   readonly property color cardBg: Qt.alpha(Theme.Color.foreground, 0.04)
   readonly property string font: Style.font.family
   readonly property int gap: 10
-  readonly property int radius: Style.cornerRadius !== undefined ? Style.cornerRadius : 6
+  readonly property int radius: Math.max(10, Style.cornerRadius || 0)
 
   readonly property int fBody: 13
   readonly property int fSmall: 11
-  readonly property int fLabel: 10
+  readonly property int fLabel: 11
 
   function weatherIcon(code) {
     var c = Number(code)
@@ -66,8 +66,9 @@ Item {
       font.bold: true
       font.letterSpacing: 1.5
     }
-    Item { Layout.fillWidth: true }
+    Rectangle { Layout.fillWidth: true; height: 1; color: v.line }
     Text {
+      visible: parent.aside !== ""
       text: parent.aside
       color: v.muted
       font.family: v.font
@@ -92,27 +93,49 @@ Item {
 
         Label {
           text: Qt.formatTime(v.home.now, "HH:mm")
-          font.pixelSize: 56
-          font.weight: Font.Light
-          Layout.topMargin: -6
+          font.pixelSize: 52
+          font.weight: Font.DemiBold
+          font.letterSpacing: -2
+          Layout.alignment: Qt.AlignHCenter
+          Layout.topMargin: -4
         }
         Label {
           text: Qt.formatDate(v.home.now, "dddd")
           color: v.accent
           font.pixelSize: 16
           font.bold: true
+          Layout.alignment: Qt.AlignHCenter
         }
         Label {
           text: Qt.formatDate(v.home.now, "d MMMM yyyy")
           color: v.muted
+          Layout.topMargin: 2
           Layout.fillWidth: true
+          horizontalAlignment: Text.AlignHCenter
         }
 
-        // Pip, the companion. Animates only while this copy is on screen: the
-        // pop-up while it is open, the desktop copy while no app is focused.
+        // Keep the sky still and leave the interaction area clear for replies.
         Item {
           Layout.fillWidth: true
           Layout.fillHeight: true
+          Item {
+            anchors.fill: parent
+            visible: !v.home.pipAsking && !v.home.pipSay
+            Repeater {
+              model: [[0.07,0.46,3],[0.22,0.19,2],[0.13,0.71,1],
+                      [0.78,0.31,1],[0.91,0.56,3],[0.84,0.77,2],
+                      [0.03,0.28,1],[0.94,0.19,2],[0.24,0.61,1]]
+              delegate: Item {
+                required property var modelData
+                x: Math.round(modelData[0]*parent.width)
+                y: Math.round(modelData[1]*parent.height)
+                readonly property int r: modelData[2]
+                opacity: 0.24 + r * 0.15
+                Rectangle { x: -parent.r; width: 2*parent.r+1; height: 1; color: v.accent }
+                Rectangle { y: -parent.r; height: 2*parent.r+1; width: 1; color: v.accent }
+              }
+            }
+          }
           Companion {
             anchors.left: parent.left
             anchors.right: parent.right
@@ -142,7 +165,7 @@ Item {
           }
         }
 
-        // battery
+        // Battery level is readable both as a percentage and as a bar.
         RowLayout {
           Layout.fillWidth: true
           Layout.topMargin: 10
@@ -157,8 +180,24 @@ Item {
             color: v.home.battery <= 15 && !parent.charging ? Theme.Color.urgent : v.accent
           }
           Label {
-            text: v.home.battery + "%  " + (v.home.batteryStatus === "Discharging" ? "on battery" : v.home.batteryStatus.toLowerCase())
+            text: v.home.batteryStatus === "Discharging" ? "On battery" : v.home.batteryStatus
+            color: v.muted
             Layout.fillWidth: true
+          }
+          Label { text: v.home.battery + "%"; font.bold: true }
+        }
+        Rectangle {
+          visible: v.home.battery >= 0
+          Layout.fillWidth: true
+          Layout.topMargin: 4
+          height: 4
+          radius: 2
+          color: v.line
+          Rectangle {
+            width: parent.width * Math.max(0, Math.min(100, v.home.battery)) / 100
+            height: parent.height
+            radius: parent.radius
+            color: v.home.pipLowBattery ? Theme.Color.urgent : v.accent
           }
         }
       }
@@ -287,11 +326,11 @@ Item {
               delegate: Item {
                 required property var modelData
                 width: todoCol.width
-                height: 28
+                height: 32
 
                 Rectangle {
                   id: box
-                  width: 15; height: 15
+                  width: 17; height: 17
                   anchors.verticalCenter: parent.verticalCenter
                   radius: 3
                   color: modelData.done ? v.accent : "transparent"
