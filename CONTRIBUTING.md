@@ -42,3 +42,11 @@ local changes when importing code. The [MD1](firmware/md1/LICENSE),
 Check each component's terms. No repository-wide license has been selected.
 Only submit material you have permission to share. Do not attach vendor
 firmware or partition dumps.
+
+## Release checks
+
+Run `bash tools/check-release.sh` from the repository root for the source checks, mocked service tests, sanitizer runs and cover replay. This can also run inside an unpacked source archive. Use a checkout without build products. The tests do not register with a network, load a module, flash hardware or install profiles.
+
+For a read-only comparison with a reference deployment, generate manifests on the host with `python3 -B tools/manifest.py desktop` and `python3 -B tools/manifest.py system`. Inspect the paths, then feed the files to `sha256sum -c -` on the phone. Run the desktop comparison from the desktop user's home. The system list uses absolute paths. Separately run `services/device/check-reference.sh` as root on the matching private reference phone only. Hashes of local recovery bundles are specific to that installation.
+
+An optional `python3 -I -B services/device/tests/soak.py` run on the device samples service health every two minutes for two hours. It prints only aggregate counters. It does not wake the cover, hold a sleep inhibitor, open the modem or change wireless state. Keep the machine awake for a wall-clock run. Check for a full sequence of 61 samples, cover restarts, missing handshakes while lit, unclosed streams, suspend errors and memory trends. An idle test cannot qualify voice quality, RF performance or location accuracy.
