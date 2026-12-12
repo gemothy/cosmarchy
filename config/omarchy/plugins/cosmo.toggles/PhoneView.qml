@@ -151,7 +151,7 @@ Item {
         text: phone.modemBusy && phone.offline ? "Stop data or finish SIM check" :
               phone.incoming ? "Physical SIM" : phone.digits==="*58259" ? "Lucky Mobile self-service" :
               phone.digits && !phone.valid && phone.editable ? "Use a Canadian or US number" :
-              phone.session.audio ? "Handset · Mic on" : phone.ongoing ? "Mic off" : "Experimental · no emergency calls"
+              phone.session.audio ? "Handset · Mic on" : phone.ongoing ? "Mic off" : "Experimental handset"
         font.pixelSize: 12*phone.unit
         color: phone.dim
       }
@@ -183,7 +183,7 @@ Item {
     Label {
       width: parent.width
       anchors.bottom: parent.bottom; anchors.bottomMargin: 82*phone.unit
-      text: phone.session.audio ? "Earpiece · Enter end" : phone.ongoing ? "Handset · Experimental" : "No emergency calling"
+      text: phone.session.audio ? "Close lid · Listen beside CODI" : phone.ongoing ? "Close lid for handset" : "No emergency calling"
       color: phone.session.audio ? phone.accent : phone.dim; font.pixelSize: 12*phone.unit
     }
   }

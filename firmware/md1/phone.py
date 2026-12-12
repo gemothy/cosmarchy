@@ -20,6 +20,34 @@ check, query = hw.check, hw.query
 states = ('active','held','dialing','ringing','incoming','waiting')
 
 
+class CallPower:
+    """Block lid suspend and idle sleep during calls. Keep desktop locking intact."""
+    fd=None
+
+    def update(self,phase):
+        if phase in states or phase=='ending':
+            if self.fd is None:
+                import dbus
+                manager=dbus.SystemBus().get_object('org.freedesktop.login1','/org/freedesktop/login1')
+                handle=manager.Inhibit('handle-lid-switch:sleep','Cosmarchy Phone',
+                    'Handset call','block',dbus_interface='org.freedesktop.login1.Manager')
+                self.fd=handle.take()
+        elif self.fd is not None:
+            os.close(self.fd)
+            self.fd=None
+
+
+class PhoneAT(hw.m.AT):
+    def cmd(self,c,*args,**kwargs):
+        # A remote hangup can emit NO CARRIER just before a query response.
+        # Consume the query's own terminator so it cannot answer the next AT.
+        if c.startswith('ATD') or c=='ATA':
+            self.FINAL=hw.m.AT.FINAL
+        else:
+            self.FINAL=re.compile(r"^(OK|ERROR|[+]CM[ES] ERROR: .*)$")
+        return super().cmd(c,*args,**kwargs)
+
+
 def destination(value):
     # No emergency, supplementary-service, USSD, pause or inline DTMF strings.
     return value == '*58259' or bool(re.fullmatch(r'(?:\+?1)?[2-9][0-9]{2}[2-9][0-9]{6}',value))
@@ -144,9 +172,14 @@ class Line:
 
 
 def serve(at, directory, uid, report, handset):
+    power=CallPower()
     def publish(phase,seconds,token,caller):
         # Never connect a ringing, unanswered or held call to the microphone.
+        if phase in states:
+            power.update(phase)
         handset.set_active(phase=='active')
+        if phase not in states:
+            power.update(phase)
         report(phase,seconds,token,caller,handset.active)
 
     flag = Path(hw.m.PARAMS,'allow_net')
@@ -182,7 +215,7 @@ def serve(at, directory, uid, report, handset):
             while True:
                 hw.checkpoint()
                 if time.monotonic()-last_check>10:
-                    if not line.pending:
+                    if not line.pending and not (line.phase=='ended' and time.monotonic()-line.changed<15):
                         cell['home'](at)
                     last_check=time.monotonic()
                 handset.pump()
@@ -202,6 +235,7 @@ def serve(at, directory, uid, report, handset):
                 check('+CFUN: 4' in query(at,'AT+CFUN?'), 'flight mode unconfirmed')
                 print('Flight mode confirmed',flush=True)
             finally:
+                power.update('off')
                 flag.write_text('0')
                 run('ip','netns','del',ns)
 
@@ -242,6 +276,7 @@ def main():
             serve(at,directory,uid,report,handset)
 
     def start(before):
+        hw.m.AT=PhoneAT
         hw.m.cfg['VOICE']='yes'
         try:
             cell['session'](before,False,ready)
@@ -257,7 +292,10 @@ def main():
         pass
     except Exception as exc:
         # Modem exception text may contain a dial string.
-        print('Phone stopped:',type(exc).__name__,flush=True)
+        import traceback
+        frames=traceback.extract_tb(exc.__traceback__)
+        sites=[f'{Path(f.filename).name}:{f.lineno}' for f in frames[-5:]]
+        print('Phone stopped:',type(exc).__name__,*sites,flush=True)
         sys.exit(1)
 
 

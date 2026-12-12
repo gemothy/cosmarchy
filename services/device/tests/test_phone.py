@@ -149,3 +149,28 @@ class CoverBridge(unittest.TestCase):
             self.frame=b'\x02'+self.frame[1:]
             action(self.frame[1:5]+b'\x01')
             self.assertEqual(sock.call_count,1)
+
+
+class HandsetLifecycle(unittest.TestCase):
+    def test_lid_hold(self):
+        bus=Mock()
+        inhibit=bus.SystemBus.return_value.get_object.return_value.Inhibit
+        inhibit.return_value.take.return_value=81
+        power=phone['CallPower']()
+        with patch.dict('sys.modules',dbus=bus),patch('os.close') as close:
+            for phase in ('ready','dialing','ringing','active','ending'):
+                power.update(phase)
+            inhibit.assert_called_once()
+            close.assert_not_called()
+            power.update('ended')
+            power.update('off')
+            close.assert_called_once_with(81)
+
+    def test_remote_hangup_during_poll(self):
+        at=phone['PhoneAT'].__new__(phone['PhoneAT'])
+        at.fd=1
+        at.urc=[]
+        at.lines=Mock(side_effect=[['NO CARRIER'],['OK'],['+CFUN: 4','OK']])
+        with patch('os.write'):
+            self.assertEqual(phone['calls'](at),[])
+            self.assertEqual(at.cmd('AT+CFUN?',quiet=True),('OK',['+CFUN: 4']))

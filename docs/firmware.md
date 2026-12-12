@@ -199,11 +199,17 @@ the live selection, both image backups, and the cover control and service hashes
 
 Open **Quick Settings → Phone**. Tap **Start phone** to put the physical SIM online. This is a separate mode from mobile data. Stop either one before starting the other. Enter a number with the keyboard or keypad, then tap **Call** and confirm. The Lucky key only fills the number. **Off** stops the phone service. A registered phone can receive calls while Linux is awake. Suspending shuts it down.
 
-Phone supports experimental handset routing. Use the Enter-key end as the earpiece and the Esc end as the microphone. Emergency calling is unavailable. Wake on incoming calls remains unverified. Do not rely on this build for telephone service.
+Phone supports experimental handset routing. Close the lid and listen at the slits beside CODI at the Enter-key end. Speak toward the Esc end. A sustained touch anywhere on the outside screen can end a call. Emergency calling is unavailable. Wake on incoming calls remains unverified. Do not rely on this build for telephone service.
 
 The initial outgoing test to Lucky Mobile’s automated line on 12 December went from ready to dialing to active for three seconds and then ended. The worker returned to flight mode, six calibration hashes matched and MD1 reached idle. No speech was captured or played. This test did not establish VoLTE or two-way audio.
 
 A second test connected to the automated line for about nine seconds. Both directions of Hostless_Speech were running. MD1 acknowledged speech on and off. After hangup the four modem mixer routes were off, both PCM streams and the speech port were closed, and the six calibration hashes still matched. No call audio was recorded. Neither the acknowledgements nor the PCM state establish audible two-way speech.
+
+In a later manual call the tester confirmed clear audio at the outside earpiece. Both streams ran and the receiver, earpiece and built-in microphone showed powered routes. This does not confirm what a remote listener hears. Two earlier attempts received a local end request during dialing. The source of those requests was not recorded.
+
+After the manual call the service exited with a runtime error. Speech turned off, the routes closed and calibration checks passed. The cause is unknown. The updated worker separates unsolicited NO CARRIER from query responses, allows time for network re-registration after hangup, and reports exception locations without message text. Startup and shutdown passed after the change. Remote hangup still needs a live retest.
+
+The worker uses Python dbus to block logind lid suspend and sleep during dialing, ringing and connected calls. The desktop still locks. A simulated call on the device acquired and released the inhibitor. An unplugged closed-lid call remains untested. This does not wake a sleeping phone for incoming calls.
 
 The [upstream speech implementation](https://github.com/atzandrew/cosmo-linux618/blob/cc03e07b5be3d1e756fa98dbf076eeb9add35590/rootfs/usr/local/sbin/cosmo-voice) supplies the protocol and route settings. Cosmarchy follows the Phone worker’s call state. Only an active call connects the handset. The worker takes a temporary mixer snapshot, suspends the internal PipeWire sink, selects the Enter-end receiver and AIN0 microphone, starts both directions on card cosmo device 7 at 8 kHz, and waits for the speech acknowledgement. This requires libasound, amixer, pactl, runuser and Python gpiod v2. The route is fixed to the handset. A busy codec or failed speech setup stops the call. On teardown, the helper closes the streams, releases the receiver, restores saved controls and resumes the sink. The systemd cleanup hook can replay the snapshot after interruption.
 
