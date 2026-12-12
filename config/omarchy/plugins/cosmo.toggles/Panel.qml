@@ -57,7 +57,8 @@ Panel {
   function phoneAction(action, digits) {
     if (action==="start" && (cell.running || radioTask!=="")) return
     if (phoneProc.running) {
-      if (action==="end" || action==="stop") phoneNext=action
+      if (action==="end" || action==="stop" || action==="answer") phoneNext=action
+      else if (action==="status" && !phoneNext) phoneNext=action
       return
     }
     phoneProc.digits = digits || ""
@@ -85,13 +86,30 @@ Panel {
       Qt.callLater(function(){root.phoneAction(action)})
     }
   }
+  // Observe the service independently of whether the toolbar was opened.
+  // Only a change signal crosses this pipe. Caller ID stays in the status read.
+  Process {
+    id: phoneWatch
+    command: ["cosmo-phone", "watch"]
+    running: true
+    stdout: SplitParser {
+      onRead: function(event) {
+        if (event==="changed") root.phoneAction("status")
+      }
+    }
+    onExited: restartPhoneWatch.restart()
+  }
   Timer {
+    id: restartPhoneWatch
+    interval: 2000
+    onTriggered: phoneWatch.running=true
+  }
+  Timer {
+    interval: 1500
     repeat: true
-    interval: root.phoneOn ? 700 : 3000
-    running: root.phoneOn || (root.opened && (root.page==="main" || root.page==="phone"))
+    running: !phoneWatch.running || root.line.phase==="starting" || root.line.phase==="stopping"
     onTriggered: root.phoneAction("status")
   }
-  Component.onCompleted: phoneAction("status")
   property string nextCover: ""
   function coverAction(action) {
     if (coverProc.running) {
@@ -172,6 +190,7 @@ Panel {
   IpcHandler {
     target: "cosmo.device"
     function cover(): void { root.open(); root.openPage("cover") }
+    function incomingVisible(): bool { return root.opened && root.page==="phone" && phoneView.visible && phoneView.incoming }
     function phone(): void { root.open(); root.openPage("phone") }
     function sims(): void { root.open(); root.openPage("sims") }
   }
