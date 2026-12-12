@@ -14,9 +14,9 @@ if Path('/dev/wwan0at0').exists():
     raise SystemExit('Turn off the live modem before this demo')
 
 
-def publish(kind,token=0,elapsed=0):
+def publish(kind,token=0,elapsed=0,caller=b''):
     tmp=root/'tmp'
-    tmp.write_bytes(struct.pack('>BIH',kind,token,elapsed))
+    tmp.write_bytes(struct.pack('>BIH',kind,token,elapsed)+caller)
     tmp.replace(root/'cover')
 
 
@@ -24,12 +24,12 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as sock:
     sock.bind(str(root/'control'))
     sock.settimeout(.4)
     try:
-        for kind in [1,2,1]:
+        for kind,caller in [(1,b'+14165550142'),(2,b''),(1,b'P')]:
             token=secrets.randbelow(0xffffffff)+1
             start=time.monotonic()
             print('Simulated', 'incoming' if kind==1 else 'connected',flush=True)
             while time.monotonic()-start < (160 if kind==1 else 60):
-                publish(kind,token,int(time.monotonic()-start))
+                publish(kind,token,int(time.monotonic()-start),caller)
                 try:
                     cmd=sock.recv(64)
                 except socket.timeout:

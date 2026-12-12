@@ -60,7 +60,7 @@ static void handle(uint32_t cmd, const uint8_t *payload, uint32_t len)
             get32(payload) == 1 && get32(payload+4) == 0 && get32(payload+8) == 1) {
             static const uint8_t orbit[] = {'O','R','B','T',3};
             send(130,NULL,0);
-            send(0x43414c4c,(const uint8_t *)"V1",2);
+            send(0x43414c4c,(const uint8_t *)"V2",2);
             send(0x434f4449,orbit,sizeof(orbit));
 
             send(7,NULL,0);

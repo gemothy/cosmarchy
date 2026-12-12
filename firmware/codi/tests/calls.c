@@ -46,5 +46,14 @@ int main(void){
  feed(1,5);poll(false,50);poll(true,100);poll(false,100);
  assert(events==3);poll(false,4100);assert(!call_phase);
  feed(2,6);feed(0,0);assert(!call_phase);
+ uint8_t id[41]={'X','!','X','!',0,0,0,39,'C','A','L','L',0,0,0,1,1,0,0,0,7,0,0};
+ memcpy(id+23,"+123456789012345",16);
+ ui_packet(id,39);assert(!strcmp(caller,"+123456789012345"));
+ feed(1,7);assert(!caller[0]);
+ id[23]='1';ui_packet(id,39);assert(!caller[0]);
+ id[7]=24;id[23]='P';ui_packet(id,24);assert(!strcmp(caller,"P"));
+ id[23]='+';ui_packet(id,24);assert(!caller[0]);
+ id[23]='9';ui_packet(id,24);poll(false,4100);assert(!caller[0]);
+ ui_packet(id,24);feed(2,8);assert(!caller[0]);
  puts("PASS incoming double tap, held contact, decline, end, token change and expiry");
 }

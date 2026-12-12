@@ -9,7 +9,8 @@ class Voice(unittest.TestCase):
     def setUp(self):
         self.actions=[]
         self.at=Mock()
-        self.line=phone['Line'](self.at,lambda phase,sec,token:self.actions.append(phase))
+        self.at.urc=[]
+        self.line=phone['Line'](self.at,lambda phase,sec,token,caller:self.actions.append(phase))
         self.current=[]
         def reply(cmd,*args,**kwargs):
             if cmd=='AT+CLCC': return 'OK',self.current
@@ -43,6 +44,32 @@ class Voice(unittest.TestCase):
         self.line.command('end')
         self.assertEqual(self.actions[-1],'ended')
 
+    def test_incoming_id(self):
+        ring='+CLCC: 1,1,4,0,0,"14165550142",145'
+        self.current=[ring]
+        self.line.refresh()
+        self.assertEqual(self.line.last[2],'+14165550142')
+        self.at.urc=['+CLIP: "",129,,,,1']
+        self.line.refresh()
+        self.at.urc.clear()
+        self.line.refresh()
+        self.assertEqual(self.line.last[2],'P')
+        token=self.line.token
+        self.current=[ring.replace(': 1',': 2')]
+        self.line.refresh()
+        self.assertNotEqual(token,self.line.token)
+        self.assertEqual(self.line.last[2],'+14165550142')
+        for row in [ring+',,0,2',ring.replace('1416','+x'),ring.replace(',4,',',0,')]:
+            self.current=[row]
+            self.line.refresh()
+            self.assertEqual(self.line.last[2],'')
+
+    def test_new_index_same_display_republishes_token(self):
+        for index in (1,2):
+            self.current=[f'+CLCC: {index},1,4,0,0']
+            self.line.refresh()
+        self.assertEqual(self.actions,['ready','incoming','incoming'])
+
     def test_disconnect(self):
         self.current=['+CLCC: 1,0,0,0,0']
         self.line.refresh()
@@ -73,6 +100,27 @@ class CoverBridge(unittest.TestCase):
         self.host.send=Mock(return_value=True)
         self.frame=b'\x01\x12\x34\x56\x78\0\0'
         self.env=self.code['call_gesture'].__globals__
+
+    def test_snapshot_rejects_bad_identity(self):
+        with patch.dict(self.env,glob=Mock(),Path=Mock()):
+            self.env['glob'].glob.return_value=['/mock/cover']
+            path=self.env['Path'].return_value
+            path.stat.return_value.st_uid=0
+            for suffix in [b'P',b'+14165550142',b'123456789012345',b'1234567890123456',b'++123',b'1\n']:
+                path.read_bytes.return_value=self.frame+suffix
+                expected=suffix if suffix in (b'P',b'+14165550142',b'123456789012345') else b''
+                self.assertEqual(self.code['call_snapshot']()[1],self.frame+expected)
+            path.read_bytes.return_value=b'\x02'+self.frame[1:]+b'123'
+            self.assertEqual(len(self.code['call_snapshot']()[1]),7)
+
+    def test_identity_requires_v2(self):
+        self.host.firmware='Cosmarchy-dev'
+        frame=self.frame+b'+14165550142'
+        with patch.dict(self.env,call_snapshot=lambda:(Path('/mock'),frame)):
+            for t,version,expected in [(1,b'V1',self.frame),(2,b'V2',frame)]:
+                self.host.handle(self.code['CALL'],version)
+                self.host.sync_call(t)
+                self.host.send.assert_called_with(self.code['CALL'],expected)
 
     def test_negotiate_and_clear(self):
         with patch.dict(self.env, call_snapshot=lambda:(Path('/mock'), self.frame)):

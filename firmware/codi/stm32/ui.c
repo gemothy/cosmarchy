@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // In Orbit on the Starlight board layer. No extra full-screen allocation.
+#include <string.h>
 #include "board.h"
 #include "codi.h"
 
@@ -13,6 +14,20 @@ static bool local_wake, key_raw, key_stable, armed;
 static uint32_t key_since;
 
 static uint32_t call_token, call_at, down_at, tapped_at;
+static char caller[17];
+
+static void read_caller(const uint8_t *p, unsigned n)
+{
+    memset(caller,0,sizeof caller);
+    if (!n || n>16) return;
+    if (n==1 && *p=='P') { caller[0]='P'; return; }
+    unsigned first=(*p=='+');
+    if (n==first || n-first>15) return;
+    for (unsigned i=first;i<n;i++)
+        if (p[i]<'0' || p[i]>'9') return;
+    memcpy(caller,p,n);
+}
+
 static unsigned call_phase, seconds;
 static bool released, tap, sent, tracking;
 
@@ -91,7 +106,7 @@ void ui_packet(const uint8_t *frame, unsigned len)
     }
     if (word(frame) != 0x58215821 || word(frame+4) != len || word(frame+12) != 1) return;
     uint32_t cmd = word(frame+8);
-    if (cmd == 0x43414c4c && len==23 && frame[16]<=3) {
+    if (cmd == 0x43414c4c && len>=23 && frame[16]<=3) {
         unsigned phase=frame[16];
         uint32_t token=word(frame+17);
         if (phase && !token) return;
@@ -99,6 +114,7 @@ void ui_packet(const uint8_t *frame, unsigned len)
             released=tap=tracking=sent=alert=false;
             was_down=true;
         }
+        read_caller(frame+23,phase==1 ? len-23 : 0);
         call_phase=phase;
         call_token=token;
         seconds=(frame[21]<<8)|frame[22];
@@ -143,7 +159,7 @@ void ui_poll(void)
     }
     if (visible && now - lit_at >= timeout_ms) visible = alert = false;
     if (local_wake) poll_key(now);
-    if (call_phase && now-call_at >= 4000) call_phase=0;
+    if (call_phase && now-call_at >= 4000) { call_phase=0; memset(caller,0,sizeof caller); }
     bool show = visible || call_phase;
     if (show && touch_enabled && now - last_touch >= 25) {
         uint16_t x, y;
@@ -171,7 +187,7 @@ void ui_poll(void)
     if (alert && now - alert_at >= 2400) alert = false;
     int scene = (timeout_ms - (now - lit_at) <= 2500) ? SLEEP : alert ? MESSAGE : host.charging ? CHARGE : IDLE;
     if (call_phase)
-        render_call(next,&host,call_phase,seconds,now/42,tracking ? now-down_at : 0);
+        render_call(next,&host,call_phase,seconds,now/42,tracking ? now-down_at : 0,caller);
     else render(next, &host, scene, ((now-animation_at)%2500000u)*24/1000);
     if (!lit) {
         display_enable(true);

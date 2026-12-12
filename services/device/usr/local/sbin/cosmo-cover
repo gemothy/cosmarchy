@@ -107,14 +107,16 @@ def flight():
 CALL=0x43414c4c
 
 def call_snapshot():
-    # Only the phone daemon writes these seven bytes. No caller ID on UART.
+    # Seven-byte header and an optional ringing-only ASCII identity.
     for name in glob.glob('/run/cosmarchy-phone-*/cover'):
         try:
             path=Path(name)
             if path.stat().st_uid!=0:
                 continue
             frame=path.read_bytes()
-            if len(frame)==7 and frame[0] in (1,2,3) and any(frame[1:5]):
+            if len(frame)>=7 and frame[0] in (1,2,3) and any(frame[1:5]):
+                if frame[0]!=1 or not re.fullmatch(rb'P|[+]?[0-9]{1,15}',frame[7:]):
+                    frame=frame[:7]
                 return path.parent,frame
         except OSError:
             continue
@@ -139,6 +141,7 @@ def call_gesture(payload):
 
 # ---------- serial ----------
 class Codi:
+    caller_id = False
     call_capable = False
     last_call = 0
     showing_call = False
@@ -148,7 +151,7 @@ class Codi:
             return
         _,frame=call_snapshot()
         if frame[0] or self.showing_call:
-            if self.send(CALL,frame):
+            if self.send(CALL,frame if self.caller_id else frame[:7]):
                 self.showing_call=bool(frame[0])
         self.last_call=now
 
@@ -269,8 +272,9 @@ class Codi:
 
     def handle(self, cmd, payload=b""):
         if cmd == CALL:
-            if payload==b'V1' and self.firmware=='Cosmarchy-dev':
+            if payload in (b'V1',b'V2') and self.firmware=='Cosmarchy-dev':
                 self.call_capable=True
+                self.caller_id=payload==b'V2'
             elif self.call_capable and self.showing_call:
                 call_gesture(payload)
             return
@@ -291,7 +295,7 @@ class Codi:
                 self.firmware, self.resource = name[5:].decode("ascii"), "none"
                 # The controller also announces on reboot. Its switch state was lost.
                 self.port = "unknown"
-                self.call_capable = self.showing_call = False
+                self.caller_id = self.call_capable = self.showing_call = False
                 self.reported = 'unknown'
                 self.selectable = False
                 self.restarted = True
@@ -667,7 +671,7 @@ def main():
             stamp = time.monotonic()
             age = int(stamp-codi.last_rx) if codi.last_rx else None
             link = codi.link_state(state, stamp)
-            reply = f'policy={policy.policy} requested={state} charging={policy.charging} last_rx_seconds={age} firmware={codi.firmware} resource={codi.resource} route_requested={codi.port} link={link} companion={codi.companion} applied={codi.reported} selectable={int(codi.selectable)} calls={int(codi.call_capable)}'
+            reply = f'policy={policy.policy} requested={state} charging={policy.charging} last_rx_seconds={age} firmware={codi.firmware} resource={codi.resource} route_requested={codi.port} link={link} companion={codi.companion} applied={codi.reported} selectable={int(codi.selectable)} calls={int(codi.call_capable)} callerid={int(codi.caller_id)}'
             with client:
                 try:
                     client.sendall((error or reply).encode())

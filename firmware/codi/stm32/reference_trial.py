@@ -27,6 +27,7 @@ APP='Cosmo_firmware-stem_ospi2_1_1_1_16.bin'
 CANDIDATE='d1af6c95f76e56c6491e2ad8cba93e1d8b9dc8a19891fec1d9ff2c650ba803d1'
 COMPANIONS='b81600f0dd1633c771bcf657a1e1e2307f181ff0e97cfb9e5cbf69d3f0d2e48f'
 CALLS='d7a58088c2e856cf56c56c49c17d5949edeec117a9e013978783c850dff0f9c3'
+CALLER_ID='30e57b3bc8e9ceaf0697ada40bc742e41217fc0c1034a4b2f5941094582593b0'
 PASS=ROOT/'stock-restored'
 def power():
     idle()
@@ -122,7 +123,7 @@ def boot_check(name):
             check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on' in s,'trial failed')
 
 def main():
-    check(len(sys.argv)==2 and sys.argv[1] in ('stock','trial','repair','rollback','upright','companions','calls'),'invalid action')
+    check(len(sys.argv)==2 and sys.argv[1] in ('stock','trial','repair','rollback','upright','companions','calls','callerid'),'invalid action')
     action=sys.argv[1]
     check(os.uname().release=='6.18.58-cosmo' and Path('/sys/firmware/devicetree/base/model').read_bytes()==b'MT6771V/CT\0','wrong unit')
     check(Path('/sys/firmware/devicetree/base/modem@10014000/compatible').read_bytes()==b'cosmo,mt6771-md1-draft\0','unexpected DT')
@@ -138,6 +139,15 @@ def main():
         s=status()
         check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s,'expected active trial')
         check(hashlib.sha256((ROOT/'orbit-watch.bin').read_bytes()).hexdigest()=='c5c13aae7b3eb9e1dc15d4f6a20a1e15542a496ff4e05c6b35589d64d5238e58','first trial missing')
+    if action=='callerid':
+        s=status()
+        check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s
+              and 'link=responsive' in s and 'selectable=1 calls=1 callerid=0' in s,'expected active call build')
+        check(hashlib.sha256((ROOT/'orbit-calls.bin').read_bytes()).hexdigest()==CALLS,'call backup missing')
+        check(PASS.read_text()==FILES[APP][1],'stock rehearsal missing')
+        data=(ROOT/'orbit-id-fw.bin').read_bytes()
+        check(hashlib.sha256(data).hexdigest()==CALLER_ID,'wrong caller ID build')
+        name='Cosmo_firmware-orbit.bin'
     if action=='calls':
         s=status()
         check('firmware=Cosmarchy-dev resource=none' in s and 'requested=on charging=True' in s

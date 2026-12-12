@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Experimental physical SIM call signaling. No history, no audio routing."""
+import csv
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,28 @@ def destination(value):
     return value == '*58259' or bool(re.fullmatch(r'(?:\+?1)?[2-9][0-9]{2}[2-9][0-9]{6}',value))
 
 
+def identity(line):
+    clip=line.startswith('+CLIP:')
+    try:
+        fields=next(csv.reader([line.split(':',1)[1]],skipinitialspace=True,strict=True))
+    except (csv.Error,StopIteration):
+        return ''
+    if not clip:
+        fields=fields[5:]
+    # CLIP includes subaddress fields. CLCC may omit priority.
+    if len(fields)<2 or len(fields)>(6 if clip else 5):
+        return ''
+    if len(fields)==6 or (not clip and len(fields)>=4):
+        if fields[-1]=='1':
+            return 'P'
+        if fields[-1]!='0':
+            return ''
+    number,kind=fields[:2]
+    if kind not in ('129','145','161') or not re.fullmatch(r'[+]?[0-9]{1,15}',number):
+        return ''
+    return ('+' if kind=='145' and not number.startswith('+') else '')+number
+
+
 def calls(at):
     result = []
     for line in query(at, 'AT+CLCC', 3):
@@ -30,7 +53,18 @@ def calls(at):
             continue
         m = re.match(r'^\+CLCC:\s*(\d+),\s*([01]),\s*([0-5]),\s*(\d+),',line)
         check(m and m[4]=='0', 'unsupported call')
-        result.append((int(m[1]),states[int(m[3])]))
+        phase=states[int(m[3])]
+        caller=''
+        if m[2]=='1' and phase in ('incoming','waiting'):
+            caller=identity(line)
+            clips=[identity(x) for x in at.urc if x.startswith('+CLIP:')]
+            if 'P' in clips:
+                caller='P'
+            elif clips and caller!='P':
+                # Never substitute a number from an unrelated unsolicited event.
+                if not caller or any(x!=caller for x in clips):
+                    caller=''
+        result.append((int(m[1]),phase,caller))
     return result
 
 
@@ -41,12 +75,14 @@ class Line:
         self.since = None
         self.changed = time.monotonic()
         self.last = None
+        self.index = None
         self.token = 0
         self.pending = False
         self.update('ready')
 
-    def update(self, phase):
-        if self.phase != phase:
+    def update(self, phase, caller='', index=None):
+        if self.phase != phase or self.index != index:
+            self.index=index
             self.changed = time.monotonic()
             self.token = secrets.randbelow(0xffffffff)+1
         self.phase = phase
@@ -56,9 +92,9 @@ class Line:
             self.since = None
             self.pending = False
         elapsed = int(time.monotonic()-self.since) if self.since is not None else 0
-        if (phase,elapsed) != self.last:
-            self.report(phase,elapsed,self.token)
-            self.last = (phase,elapsed)
+        if (phase,elapsed,caller,self.token) != self.last:
+            self.report(phase,elapsed,self.token,caller)
+            self.last = (phase,elapsed,caller,self.token)
 
     def refresh(self):
         current = calls(self.at)
@@ -66,7 +102,10 @@ class Line:
             raise RuntimeError('multiple calls unsupported')
         if current:
             self.pending = True
-            self.update(current[0][1])
+            index,phase,caller=current[0]
+            if phase=='incoming' and self.phase==phase and self.index==index and self.last[2]=='P':
+                caller='P'
+            self.update(phase,caller,index)
         elif self.phase in ('dialing','ending') and time.monotonic()-self.changed < 2:
             return
         elif self.pending:
@@ -86,7 +125,7 @@ class Line:
             check(not calls(self.at),'hangup unconfirmed')
             self.update('ended')
         elif text == 'answer' and self.phase == 'incoming':
-            if [s for _,s in calls(self.at)] == ['incoming']:
+            if [(i,s) for i,s,_ in calls(self.at)] == [(self.index,'incoming')]:
                 query(self.at,'ATA',8)
                 self.refresh()
         elif text.startswith('dial ') and self.phase in ('ready','ended','failed','busy'):
@@ -120,6 +159,7 @@ def serve(at, directory, uid, report):
         query(at,'AT+EIAAPN="connect",0')
         query(at,'AT+CGDCONT=1,"IP","connect"')
         hw.checkpoint()
+        at.cmd('AT+CLIP=1',3,quiet=True)
         query(at,'AT+CFUN=1',30)
         end=time.monotonic()+45
         while cell['registered'](at)!=1:
@@ -171,14 +211,17 @@ def main():
             cell['run']('ip','netns','del',saved.read_text(),required=False)
         return
     check(sys.argv[1]=='run','unknown mode')
-    def report(phase,seconds=0,token=0):
+    def report(phase,seconds=0,token=0,caller=''):
         kind={'incoming':1,'active':2,'held':2,'dialing':3,'ringing':3}.get(phase,0)
+        if kind!=1:
+            caller=''
         tmp=directory/'cover.tmp'
         tmp.touch(mode=0o600)
-        tmp.write_bytes(struct.pack('>BIH',kind,token,min(seconds,65535)))
+        tmp.write_bytes(struct.pack('>BIH',kind,token,min(seconds,65535))+caller.encode('ascii'))
         tmp.replace(directory/'cover')
         tmp=directory/'status.tmp'
-        tmp.write_text(json.dumps(dict(phase=phase,seconds=seconds)))
+        tmp.touch(mode=0o600)
+        tmp.write_text(json.dumps(dict(phase=phase,seconds=seconds,caller=caller)))
         tmp.chmod(0o600)
         os.chown(tmp,uid,-1)
         tmp.replace(directory/'status')

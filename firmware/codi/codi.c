@@ -40,6 +40,7 @@ static const uint8_t font[][7]={
 static void label(int x,int y,const char *s,int p,int c){
  while(*s){
  char a=*s++;int k=a==':'?36:a=='%'?37:a>='A'?a-'A'+10:a-'0';
+ if(a=='+'){box(x,y+3*p,5*p,p,c);box(x+2*p,y+p,p,5*p,c);}
  if(k>=0&&k<38)for(int j=0;j<7;j++)for(int i=0;i<5;i++)
  if(font[k][j]&(16>>i))box(x+i*p,y+j*p,p,p,c);
  x+=6*p;
@@ -217,18 +218,21 @@ void render(uint16_t *pixels,const Status *s,int scene,unsigned tick){
  for(int i=0;i<9;i++){int a=scene==SLEEP?3:12+wave(t*2+i*4,9);box(440+9*i,202-a,6,a,i<6?accent:violet);}
 }
 
-// 1 incoming, 2 connected, 3 outgoing. No numbers cross the UART.
-void render_call(uint16_t *pixels,const Status *s,unsigned phase,unsigned seconds,unsigned tick,unsigned hold){
+// 1 incoming, 2 connected, 3 outgoing.
+void render_call(uint16_t *pixels,const Status *s,unsigned phase,unsigned seconds,unsigned tick,unsigned hold,const char *caller){
  int t=tick%60000;
  render(pixels,s,IDLE,t);
  box(190,0,346,240,ink);
- label(207,21,"COSMARCHY",3,lilac);
+ label(207,21,phase==1?"INCOMING":"COSMARCHY",3,lilac);
  for(int i=0;i<5;i++) {
    int h=10+wave(t/2+4*i,8);
    box(462+i*10,35-h,6,h,cyan);
  }
  if(phase==1){
-   label(207,59,"INCOMING",6,white);
+   const char *id=!*caller?"UNKNOWN":*caller=='P'?"PRIVATE":caller;
+   int n=0;
+   while(id[n]) n++;
+   label(207,63,id,n>13?3:n>10?4:5,white);
    roundbox(202,119,319,48,12,mint);
    label(214,134,"TAP TWICE",3,ink);
    label(401,134,"ANSWER",3,ink);

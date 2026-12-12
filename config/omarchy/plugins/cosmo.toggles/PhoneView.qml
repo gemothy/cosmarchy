@@ -138,7 +138,9 @@ Item {
       }
       Label {
         width: parent.width
-        text: phone.incoming ? "Unknown number" : phone.phase==="active" ? phone.timeText(phone.session.seconds||0) :
+        textFormat: Text.PlainText
+        readonly property string caller: phone.incoming ? phone.session.caller || "" : ""
+        text: phone.incoming ? (caller==="P" ? "Private number" : caller.replace(/^([+]1)([0-9]{3})([0-9]{3})([0-9]{4})$/, "$1 $2 $3 $4") || "Unknown number") : phone.phase==="active" ? phone.timeText(phone.session.seconds||0) :
               phone.digits || (phone.ongoing ? "Voice call" : "Enter number")
         color: phone.digits || phone.ongoing ? phone.fg : phone.dim
         font.pixelSize: 27*phone.unit; font.bold: true
@@ -147,7 +149,7 @@ Item {
       Label {
         width: parent.width
         text: phone.modemBusy && phone.offline ? "Stop data or finish SIM check" :
-              phone.incoming ? "Caller ID hidden" : phone.digits==="*58259" ? "Lucky Mobile self-service" :
+              phone.incoming ? "Physical SIM" : phone.digits==="*58259" ? "Lucky Mobile self-service" :
               phone.digits && !phone.valid && phone.editable ? "Use a Canadian or US number" :
               phone.ongoing ? "Call signaling only" : "Experimental · no emergency calls"
         font.pixelSize: 12*phone.unit
