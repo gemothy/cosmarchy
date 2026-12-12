@@ -1,0 +1,10 @@
+# /etc/ssh/usb-only.nft
+# Replace only our own table in a single transaction on each sshd start.
+add table inet cosmarchy_ssh
+delete table inet cosmarchy_ssh
+table inet cosmarchy_ssh {
+    chain input {
+        type filter hook input priority -20; policy accept;
+        iifname != "usb0" tcp dport 48222 counter drop
+    }
+}

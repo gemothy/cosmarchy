@@ -38,7 +38,7 @@ What is running now on the Cosmo, and the file that makes each piece work. Users
 
 ## Remote access
 
-- USB gadget: `services/usb-gadget/fix-and-ssh.sh <USB-interface> <Mac-IPv4> <Cosmo-IPv4> <SSH-user>` on the Mac. Use distinct addresses in the same /24 subnet. The Mac's Ethernet Gadget service must have no router, or it becomes the default route and kills Wi-Fi.
+- USB gadget: `services/usb-gadget/fix-and-ssh.sh <USB-interface> <Mac-IPv4> <Cosmo-IPv4> <SSH-user>` on the Mac. Use distinct addresses in the same /24 subnet. The helper expects an already verified host key for the phone IP and uses public-key SSH on port 48222. Set `COSMO_SSH_PORT=22` for an older setup. See [USB maintenance access](../services/usb-gadget/ssh/README.md). The Mac's Ethernet Gadget service must have no router, or it becomes the default route and kills Wi-Fi.
 - Tailscale: static `tailscale` 1.106.4 arm64 in `/usr/local/sbin`, since pacman's sandbox fails on this kernel (no Landlock). `DisableSandbox` must sit under `[options]` in `/etc/pacman.conf`.
 - SSH is key-only.
 
