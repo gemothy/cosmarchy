@@ -85,6 +85,12 @@ sudo systemd-run --quiet --wait --collect --pipe --unit=cosmarchy-cellular-probe
   /usr/bin/python3 -I -B /var/lib/cosmarchy/md1/cellular.py probe
 ```
 
+### Sleep ordering
+
+Run `sudo bash services/device/tests/sleep-cellular.sh` on the reference phone. The test checks the installed service’s ordering and conflict with sleep and verifies that systemd suspend follows the sleep target. It then exercises the installed connection code using a fake modem and virtual interfaces in private network namespaces. A temporary inert target stands in for sleep. The test checks both directions of the dependency graph and compares monotonic timestamps to ensure the worker and its post-stop command finish before the target activates. The real machine stays awake.
+
+On the reference Cosmo this passed during network search and after connection. An earlier test using a dynamically created service in place of a preloaded target allowed that service to start before teardown. Only the preloaded target test verified the dependency graph. Actual suspension with an LTE bearer is still untested.
+
 ### Interrupted sessions
 
 The desktop unit runs an additional cleanup command after its worker exits. The worker creates a private marker after acquiring the SIM lock and checking that MD1 is idle. Only a matching systemd invocation can use the marker. Cleanup reacquires the SIM lock, checks for other modem managers, powers down an abandoned MD1 session, removes its temporary firmware link and verifies the six calibration hashes. The working copy and marker are in the unit’s temporary runtime directory. No automatic redial occurs.
