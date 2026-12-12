@@ -16,6 +16,16 @@ def edit(path,old,new):
     if s.count(old)!=1:
         raise SystemExit('Unexpected source in '+path)
     p.write_text(s.replace(old,new))
+# Distinguish a verified release from a read failure or a second finger.
+edit('src/touch.c','static bool pressed;', '''static bool pressed;
+static bool valid_touch;
+bool touch_valid(void) { return valid_touch; }''')
+edit('src/touch.c','if (present && (irq_seen || pressed)) {',
+     'valid_touch = present;\n\tif (present && (irq_seen || pressed)) {\n\t\tvalid_touch = false;')
+edit('src/touch.c','if (n >= 1 && n <= 2 && rd(0x03, p, 4)) {',
+     'if (n == 1 && rd(0x03, p, 4)) {\n\t\t\t\tvalid_touch = true;')
+edit('src/touch.c','pressed = false;', 'valid_touch = n == 0;\n\t\t\t\tpressed = !valid_touch;')
+edit('inc/board.h','void link_init(void);','bool touch_valid(void);\nvoid link_init(void);')
 edit('src/main.c','cleanup_after_bootloader();','supervisor_capture();\n\tcleanup_after_bootloader();')
 edit('src/main.c','lv_timer_handler();','supervisor_poll();\n\t\tif (!supervisor_degraded()) ui_poll();\n\t\t__WFI();')
 edit('src/main.c','panel_init();\n\tpanel_set_brightness(0x80);\n\tbool touch_ok = touch_init();\n\tui_init(touch_ok);',

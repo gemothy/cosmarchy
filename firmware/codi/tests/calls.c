@@ -4,7 +4,9 @@
 #include "../stm32/ui.c"
 uint16_t panel_fb[240*536], panel_fb2[240*536];
 static uint32_t tick=0xffffff00;
-static bool finger;
+static bool finger, valid=true;
+static uint16_t tx=121;
+bool touch_valid(void){return valid;}
 static unsigned events;
 static uint8_t last;
 uint32_t HAL_GetTick(void){return tick;}
@@ -14,7 +16,7 @@ void key_init(void){}
 bool key_pressed(void){return false;}
 bool panel_refresh_busy(void){return false;}
 void panel_present(const void *p){(void)p;}
-bool touch_read(uint16_t *x,uint16_t *y){*x=121;*y=270;return finger;}
+bool touch_read(uint16_t *x,uint16_t *y){*x=tx;*y=270;return finger;}
 void call_action(uint32_t token,uint8_t action){
  assert(token==call_token); events++;last=action;
 }
@@ -38,7 +40,17 @@ int main(void){
  feed(2,2);poll(true,50);poll(false,50);
  poll(true,60);poll(false,100);poll(true,120);poll(false,100);
  assert(events==1);
- poll(true,60);feed(2,2);poll(true,1190);assert(events==1);
+ // A cheek, stale tap, distant second contact or bad sample must not hang up.
+ poll(true,60);poll(true,1300);poll(false,50);assert(events==1);
+ feed(2,2);poll(true,60);poll(false,80);poll(true,800);poll(true,1300);
+ poll(false,60);assert(events==1);
+ feed(2,2);poll(true,60);poll(false,80);tx=20;poll(true,120);poll(true,1300);
+ poll(false,60);assert(events==1);
+ feed(2,2);poll(true,60);poll(false,80);poll(true,120);valid=false;poll(true,1200);
+ valid=true;poll(true,1200);poll(false,50);assert(events==1);
+ feed(2,2);poll(true,60);poll(false,80);poll(true,120);tx=121;poll(true,1200);
+ poll(false,50);assert(events==1);
+ poll(true,60);poll(false,80);poll(true,120);feed(2,2);poll(true,1190);assert(events==1);
  poll(true,50);assert(events==2 && last==2);
  feed(1,3);poll(false,50);poll(true,100);poll(true,1250);
  assert(events==3 && last==2);
@@ -55,5 +67,9 @@ int main(void){
  id[23]='+';ui_packet(id,24);assert(!caller[0]);
  id[23]='9';ui_packet(id,24);poll(false,4100);assert(!caller[0]);
  ui_packet(id,24);feed(2,8);assert(!caller[0]);
+ feed(3,9);poll(false,50);poll(true,50);poll(true,1350);poll(false,50);
+ assert(events==3);
+ poll(true,70);poll(false,100);poll(true,150);poll(true,1250);
+ assert(events==4 && last==2);
  puts("PASS incoming double tap, held contact, decline, end, token change and expiry");
 }

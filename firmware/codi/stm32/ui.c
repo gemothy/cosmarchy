@@ -29,31 +29,51 @@ static void read_caller(const uint8_t *p, unsigned n)
 }
 
 static unsigned call_phase, seconds;
-static bool released, tap, sent, tracking;
+static bool released, tap, sent, tracking, second;
+static uint16_t tap_x, tap_y;
 
-static void call_touch(bool down, uint32_t now)
+static bool nearby(uint16_t x, uint16_t y)
+{
+    int dx=(int)x-tap_x, dy=(int)y-tap_y;
+    return dx>=-56 && dx<=56 && dy>=-56 && dy<=56;
+}
+
+static void call_touch(bool down, uint16_t x, uint16_t y, uint32_t now)
 {
     if (sent) return;
+    if (!touch_valid()) {
+        released=tracking=tap=second=false;
+        return;
+    }
     if (!released) { released = !down; return; }
-    if (tap && now-tapped_at > 650) tap=false;
+    if (tap && now-tapped_at>650) tap=false;
     if (down && !tracking) {
+        second=tap && now-tapped_at>=70 && nearby(x,y);
+        tap=false;
         tracking=true;
+        tap_x=x;
+        tap_y=y;
         down_at=now;
     }
-    if (down && now-down_at >= 1200) {
+    if (down && !nearby(x,y)) {
+        released=tracking=tap=second=false;
+        return;
+    }
+    if (down && (call_phase==1 || second) && now-down_at>=1200) {
         call_action(call_token,2);
         sent=true;
     } else if (!down && tracking) {
         tracking=false;
-        if (call_phase==1 && now-down_at >= 40 && now-down_at <= 350) {
-            if (tap && now-tapped_at >= 100) {
+        if (now-down_at>=40 && now-down_at<=350) {
+            if (second && call_phase==1) {
                 call_action(call_token,1);
                 sent=true;
-            } else {
+            } else if (!second) {
                 tapped_at=now;
                 tap=true;
             }
-        } else tap=false;
+        }
+        second=false;
     }
 }
 
@@ -110,8 +130,8 @@ void ui_packet(const uint8_t *frame, unsigned len)
         unsigned phase=frame[16];
         uint32_t token=word(frame+17);
         if (phase && !token) return;
-        if (phase != call_phase || token != call_token) {
-            released=tap=tracking=sent=alert=false;
+        if (phase != call_phase || token != call_token || now-call_at>=4000) {
+            released=tap=tracking=second=sent=alert=false;
             was_down=true;
         }
         read_caller(frame+23,phase==1 ? len-23 : 0);
@@ -164,7 +184,7 @@ void ui_poll(void)
     if (show && touch_enabled && now - last_touch >= 25) {
         uint16_t x, y;
         bool down = touch_read(&x, &y);
-        if (call_phase) call_touch(down,now);
+        if (call_phase) call_touch(down,x,y,now);
         else if (down && !was_down && visible) {
             alert_at = now;
             alert = true;
@@ -187,7 +207,7 @@ void ui_poll(void)
     if (alert && now - alert_at >= 2400) alert = false;
     int scene = (timeout_ms - (now - lit_at) <= 2500) ? SLEEP : alert ? MESSAGE : host.charging ? CHARGE : IDLE;
     if (call_phase)
-        render_call(next,&host,call_phase,seconds,now/42,tracking ? now-down_at : 0,caller);
+        render_call(next,&host,call_phase,seconds,now/42,tracking && (call_phase==1 || second) ? now-down_at : 0,caller);
     else render(next, &host, scene, ((now-animation_at)%2500000u)*24/1000);
     if (!lit) {
         display_enable(true);

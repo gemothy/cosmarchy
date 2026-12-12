@@ -245,7 +245,7 @@ void render_call(uint16_t *pixels,const Status *s,unsigned phase,unsigned second
    label(207,85,"DIALING",7,white);
  }
  roundbox(202,177,319,48,12,coral);
- label(214,191,"HOLD",3,ink);
- label(phase==1?382:452,191,phase==1?"DECLINE":"END",3,ink);
+ label(phase==1?214:210,191,phase==1?"HOLD":"TAP THEN HOLD",3,ink);
+ label(phase==1?382:461,191,phase==1?"DECLINE":"END",3,ink);
  box(208,229,306*(hold>1200?1200:hold)/1200,5,white);
 }

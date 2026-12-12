@@ -103,3 +103,11 @@ The call build advertises command 0x43414c4c with the two bytes V2 on display re
 The screen sends back the current token and an action byte, 1 for answer or 2 for decline or end. Both the host and phone worker check the token. A held contact at transition must release before input is armed. Two short taps answer an incoming call. A continuous 1.2-second hold declines or ends. Gestures are sent once per state, and an overlay with no update expires after four seconds. V1 controllers receive only the header. For V2, incoming frames can append an optional plus sign and 1–15 ASCII digits, or P for private. Missing or malformed identity shows UNKNOWN. The controller clears the identity on expiry or a state change.
 
 See [hardware verification and limits](../../docs/firmware.md#phone-and-cover-controls).
+
+### Unflashed handset gesture candidate
+
+The installed V2 firmware still uses hold anywhere to hang up. The new source retains double tap to answer and hold to decline an incoming call. When dialing or connected, tap for 40–350 ms, lift for 70–650 ms, then hold near that spot for 1.2 seconds to end. A continuous press by itself, an invalid touch reading, a second finger, a slide beyond 56 pixels on either axis or a new call token cancels the sequence.
+
+![Simulated active call with the tap then hold instruction](../../docs/images/cover-guard.png)
+
+The 28,376-byte ARM build has SHA-256 `151b196767b5c49775d26a0067d29065d63cdabcc6230b802be477d07592eb74`. Only host simulations and a paced transfer rehearsal have been performed. The reference installer remains pinned to the previous verified application. This candidate needs a supervised controller update and a real touch test.

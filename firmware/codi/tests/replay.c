@@ -14,6 +14,7 @@ uint32_t HAL_GetTick(void) { return tick; }
 void panel_set_brightness(uint8_t b) { bright = b != 0; }
 bool panel_refresh_busy(void) { return false; }
 void panel_present(const void *p) { assert(p == panel_fb || p == panel_fb2); draws++; }
+bool touch_valid(void){ return true; }
 bool touch_read(uint16_t *x, uint16_t *y) { *x = *y = 1; return pressed; }
 
 int main(void) {

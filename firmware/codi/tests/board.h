@@ -13,3 +13,4 @@ void key_init(void);
 bool key_pressed(void);
 void display_enable(bool);
 void call_action(uint32_t, uint8_t);
+bool touch_valid(void);
