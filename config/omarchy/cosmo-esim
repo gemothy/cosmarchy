@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Local eSIM setup. No activation strings in command lines or notifications."""
 import json
-import os
+import re
 from pathlib import Path
 import resource
 import runpy
@@ -56,9 +56,25 @@ def image_code(path):
                    '--set','qrcode.enable','-'],data)
 
 
-def camera_code():
+def compatible_camera():
+    # The reference CAMSV video node is a raw Bayer capture device. ZBar
+    # needs a converted V4L2 feed. Query format metadata without streaming.
+    if not Path('/usr/bin/zbarcam').is_file():
+        return None
+    for path in sorted(Path('/dev').glob('video[0-9]*')):
+        try:
+            formats=subprocess.check_output(['/usr/bin/v4l2-ctl','-d',str(path),'--list-formats'],
+                                            timeout=1,stderr=subprocess.DEVNULL,text=True)
+        except (OSError,subprocess.SubprocessError):
+            continue
+        if 'Multiplanar' not in formats and re.search(r"'(YUYV|UYVY|GREY|YU12|NV12)'",formats):
+            return str(path)
+    return None
+
+
+def camera_code(path):
     return decode(['/usr/bin/zbarcam','--quiet','--raw','--nodbus','--oneshot',
-                   '--set','*.disable','--set','qrcode.enable','/dev/video0'])
+                   '--set','*.disable','--set','qrcode.enable',path])
 
 
 def submit(raw):
@@ -70,6 +86,7 @@ def submit(raw):
 def label(text,style='hint'):
     obj=Gtk.Label(label=text,xalign=0)
     obj.set_line_wrap(True)
+    obj.set_line_wrap_mode(2)
     obj.set_max_width_chars(58)
     obj.get_style_context().add_class(style)
     return obj
@@ -108,12 +125,21 @@ class Setup:
             row.add(widget)
         self.box.add(row)
 
-    def form(self):
+    def form(self,separate=False):
         self.page('01 / 02','Add an eSIM')
         self.box.add(label('Use Wi-Fi. Turn off Phone and mobile data first.'))
-        self.row(button('Scan QR',lambda:self.scan(camera_code)),button('QR image',self.image),
-                 button('Check profiles',self.inventory))
-        self.code=Gtk.Entry(visibility=False,max_length=551,placeholder_text='Activation code   LPA:1$…')
+        choices=[button('QR image',self.image),button('Full code' if separate else 'Enter details',
+                 lambda:self.form(not separate)),button('Check profiles',self.inventory)]
+        camera=compatible_camera()
+        if camera:
+            choices.insert(0,button('Scan QR',lambda:self.scan(lambda:camera_code(camera))))
+        self.row(*choices)
+        self.host=None
+        if separate:
+            self.host=Gtk.Entry(max_length=254,placeholder_text='SM-DP+ address   carrier.example.org')
+            self.box.add(self.host)
+        self.code=Gtk.Entry(visibility=False,max_length=551,
+            placeholder_text='Matching ID   from your carrier' if separate else 'Activation code   LPA:1$…')
         self.pin=Gtk.Entry(visibility=False,max_length=33,placeholder_text='Confirmation PIN   if required')
         for field in (self.code,self.pin):
             field.set_input_purpose(Gtk.InputPurpose.PASSWORD)
@@ -166,11 +192,13 @@ class Setup:
     def scan(self,read):
         self.code.set_text('')
         self.pin.set_text('')
-        self.state.set_text('Reading QR… Camera times out after 35 seconds.')
+        self.state.set_text('Reading QR… This can take up to 35 seconds.')
         def done(value):
             if not value:
                 self.state.set_text('No QR found. Try a PNG or JPEG, or enter the code.')
                 return
+            if self.host is not None:
+                self.form()
             self.code.set_text(value)
             self.review()
         self.task(read,done)
@@ -178,7 +206,13 @@ class Setup:
     def review(self):
         pin=self.pin.get_text()
         try:
-            host,code=parse(self.code.get_text(),pin)
+            code=self.code.get_text()
+            if self.host is not None:
+                name=self.host.get_text().strip()
+                if '$' in name or '$' in code:
+                    raise ValueError('format')
+                code='LPA:1$'+name+'$'+code
+            host,code=parse(code,pin)
         except ValueError as e:
             self.state.set_text({'required':'Enter the carrier confirmation PIN.',
                 'pin':'Use digits for the confirmation PIN.',
