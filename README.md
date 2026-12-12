@@ -54,7 +54,7 @@ To help out, try a [host-side test](CONTRIBUTING.md#checks-without-a-phone) or s
 
 | Hardware | Evidence |
 |---|---|
-| NT36672 | One device booted Linux with the MD1 node. An isolated LTE connection, offline SIM checks, the cover and s2idle resume were tested. |
+| NT36672 | One device booted Linux with the MD1 node. LTE data, Wi-Fi fallback, offline SIM checks, the cover and s2idle resume were tested. |
 | SSD2092 | Untested with this configuration. Do not apply the NT36672 boot recipe. |
 | Other builds | The recovery scripts require private reference files. No general installer is provided. |
 
@@ -88,7 +88,7 @@ The experiment uses [Yang’s MD1 driver](https://github.com/yangzepa/cosmo-linu
 
 ## Remaining Linux limitations
 
-- The modem supports offline physical SIM and eSIM inventory on this unit. An activated physical SIM passed an isolated IPv4 test on Lucky Mobile. Everyday desktop connectivity, calls, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
+- The modem supports offline physical SIM and eSIM inventory on this unit. An activated Lucky Mobile physical SIM passed a brief desktop HTTPS test with Wi-Fi disabled. Sustained use, other carriers, calls, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
 - No GPS, rear camera, NFC or fingerprint reader.
 - Wi-Fi is off during sleep and no WPA3-only networks.
 

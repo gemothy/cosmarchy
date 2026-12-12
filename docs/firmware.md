@@ -1,6 +1,6 @@
-# Cosmarchy firmware • NT36672 reference unit • 11 December 2026
+# Cosmarchy firmware • NT36672 reference unit • 12 December 2026
 
-The reference unit runs Omarchy on 6.18.58-cosmo. Linux booted three times with the new MD1 node. The kernel executable, command line, initramfs, overlay partition and Android boot slot were left intact. Android was not boot-tested. This is an experimental single-device build.
+The reference unit runs Omarchy on 6.18.58-cosmo. Linux booted three times with the new MD1 node. The kernel executable, command line, initramfs, overlay partition and Android boot slot were left intact. The owner subsequently booted Android and confirmed LTE signal on the activated SIM. This is an experimental single-device build.
 
 Recovery paths below are examples. The private directories and original images are specific to the reference phone. The published scripts use descriptive directory names and retain the reference hash checks. They will not work on a fresh installation. Keep your own backup locations private.
 
@@ -70,7 +70,7 @@ Two preceding attempts with the network stage disabled returned registration den
 2. Open **Mobile data & SIMs** from the right toolbar. Tap **Turn on mobile data**, then confirm within eight seconds. Apps may use paid data. The panel reports the raw CSQ reading and total interface bytes for this session in decimal MB. Your carrier’s accounting can differ.
 3. Turn data off before running either offline check. The systemd unit also conflicts with sleep and does not start at boot. After sleep or a connection drop, start a fresh session manually.
 
-The desktop route uses metric 1050, behind the reference Wi-Fi route at 600. DNS stays with the existing desktop resolver. A virtual-link test on the Cosmo verified route selection, fallback, Wi-Fi recovery and teardown on a simulated roaming indication. The service requires home registration and stops on observed registration loss. This does not guarantee protection from roaming charges. Desktop DNS, real network handover, suspend during LTE and sustained traffic need live testing.
+The desktop route uses metric 1050, behind the reference Wi-Fi route at 600. DNS stays with the existing desktop resolver. A virtual-link test on the Cosmo verified route selection, fallback, Wi-Fi recovery and teardown on a simulated roaming indication. The service requires home registration and stops on observed registration loss. This does not guarantee protection from roaming charges. A follow-up live test passed a DNS query and HTTPS HEAD in the isolated namespace. With the desktop service running, Wi-Fi initially had priority. Disabling Wi-Fi moved the IPv4 route to ccmni0. The desktop resolved example.org and received HTTP 200 over HTTPS. The interface counted 8,081 bytes at the sample point. This is not a billing total. Restoring Wi-Fi returned traffic to wlan0 while the cellular service was still active. The session then shut down with flight mode verified and six unchanged calibration checksums. Long sessions and other carriers remain untested.
 
 ### Reference integration
 
@@ -89,7 +89,13 @@ sudo systemd-run --quiet --wait --collect --pipe --unit=cosmarchy-cellular-probe
 
 Run `sudo bash services/device/tests/sleep-cellular.sh` on the reference phone. The test checks the installed service’s ordering and conflict with sleep and verifies that systemd suspend follows the sleep target. It then exercises the installed connection code using a fake modem and virtual interfaces in private network namespaces. A temporary inert target stands in for sleep. The test checks both directions of the dependency graph and compares monotonic timestamps to ensure the worker and its post-stop command finish before the target activates. The real machine stays awake.
 
-On the reference Cosmo this passed during network search and after connection. An earlier test using a dynamically created service in place of a preloaded target allowed that service to start before teardown. Only the preloaded target test verified the dependency graph. Actual suspension with an LTE bearer is still untested.
+On the reference Cosmo this passed during network search and after connection. An earlier test using a dynamically created service in place of a preloaded target allowed that service to start before teardown. Only the preloaded target test verified the dependency graph. The following live check requested sleep from an active LTE session.
+
+On 12 December, Linux brought down LTE, confirmed flight mode and completed the calibration checks before systemd entered suspend. The configured left USB Ethernet gadget kept MTU3 busy and two kernel suspend attempts failed with error -16. Temporarily disconnecting the gadget in software allowed s2idle to complete. The new `cosmo-gadget-sleep` hook automates that step only for a configured g_ether link in device mode. It restores the link after wake if the role and function still match. Host mode and inactive links are left alone.
+
+The manual retry and the installed hook both passed. In both cases the modem stayed off on resume, Wi-Fi returned and the cover reported the selected companion. The final wake IRQ mapped to the USB-C controller. These were brief sleep cycles with the cable attached. A subsequent isolated LTE probe passed DNS and HTTPS and both offline inventory operations succeeded. The 43 baseline checks passed. The extended audit passed 48 of 49 checks on that boot because the kernel retained the two earlier failed attempts.
+
+On a fresh boot, the LTE service was inactive and MD1 was unloaded. The first session validated the live bootloader table, reached the connected state, confirmed flight mode and returned MD1 to idle before suspend. The system slept for 38 seconds in s2idle. It resumed with Wi-Fi preferred, the USB link restored, the cover synchronized and paid data off. The post-sleep audit passed all 49 checks with one successful suspend and zero failures on this boot. The temporary USB boot override was consumed. The ordinary gadget disconnect service remains enabled for future boots.
 
 ### Interrupted sessions
 

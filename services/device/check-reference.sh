@@ -78,6 +78,8 @@ check "No automatic cover restarts" test "$(systemctl show -p NRestarts --value 
 check "Cover service build" matches /usr/local/sbin/cosmo-cover 59b5225c692e2c826634c22049704945bdec44ffda5be2c33ae2a9d0201e7525
 check "Sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-cover-sleep 7c32ddaee5c1e28301b948df398ee3d7d0937d93134758a163e11536cea08bba
 check "Wi-Fi sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-wifi-sleep 564723fabf0d8d80d814d18fbc796861b451163418414a256272e120a78c541b
+check "Ethernet gadget sleep hook" matches /usr/lib/systemd/system-sleep/cosmo-gadget-sleep 802a5834e10b87e168643c02a50cd475bb4dc3811bd1698d5bfd65b506427222
+check "USB restore marker cleared" test ! -e /run/cosmo-gadget-restore
 check "Reference suspend policy" matches /etc/systemd/sleep.conf.d/10-cosmo-s2idle.conf 862dd6fb946a02336515246449818a81972a793f892ab1625b86852339986e02
 check "In Orbit controller" cover
 if [[ ${1:-} == --after-sleep ]]; then
