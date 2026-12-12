@@ -15,6 +15,9 @@ export ARCH=arm64 LOCALVERSION=
 # Keep absolute checkout paths out of debug records, __FILE__ and module IDs.
 export KCFLAGS="${KCFLAGS:-} -ffile-prefix-map=$out=/cosmarchy-gnss -ffile-prefix-map=$kernel=/linux-6.18.58"
 case "${3:-}" in
+    --shutdown-review)
+        (cd "$out/common/common_main" && echo "01dcc74edc212140210eb7319dd595e95b757f7e98a89e092a87afd9bb372bbc  core/wmt_lib.c" | sha256sum -c -)
+        patch --batch --fuzz=0 -d "$out/common/common_main" -p1 < "$src/shutdown.patch" ;;
     --antenna)
         (cd "$out/common/common_main" && sha256sum -c "$src/antenna.sha256")
         patch --batch --fuzz=0 -d "$out/common/common_main" -p1 < "$src/antenna.patch" ;;
@@ -43,6 +46,14 @@ test -s "$out/previous-exports"
 diff -u "$out/previous-exports" "$out/candidate-exports"
 nm -u "$base/common/wmt_drv.ko" | LC_ALL=C sort > "$out/previous-imports"
 nm -u "$candidate" | LC_ALL=C sort > "$out/candidate-imports"
+if [[ ${3:-} == --shutdown-review ]]; then
+    # Only this separate cleanup experiment needs two additional kernel APIs.
+    for symbol in cancel_work_sync flush_work; do
+        grep -qw "$symbol" "$kernel/Module.symvers"
+        grep -E " U ${symbol}$" "$out/candidate-imports" >> "$out/previous-imports"
+    done
+    LC_ALL=C sort -o "$out/previous-imports" "$out/previous-imports"
+fi
 diff -u "$out/previous-imports" "$out/candidate-imports"
 for f in "$candidate" "$out/receiver/cosmo_gnss.ko"; do
     test "$(modinfo -F vermagic "$f")" = "$(modinfo -F vermagic "$base/common/wmt_drv.ko")"
