@@ -124,6 +124,9 @@ trial=$(bundle trial check)
 stock=$(bundle stock stock)/stock
 check "Original Linux image" matches "$boot/previous.img" 0293787165ae6b819efb99ee8f19c1fe68dc92d20e0850af556c8453f84d818d
 check "Installed Linux image copy" matches "$boot/candidate.img" c7fff997dfb9058d4489188650d9e94b3d556aee11cf539c8a6b7febc362211f
+guard=$(bundle guard guard)
+check "Guarded call image" matches "$guard/orbit-guard-fw.bin" 151b196767b5c49775d26a0067d29065d63cdabcc6230b802be477d07592eb74
+check "Guarded call trial helper" matches "$guard/stm32/reference_trial.py" 40d02be6742d7ea5f7b2b9b85b5d596b7cfc7e2a92732f4dace528810175e061
 callerid=$(bundle callerid callerid)
 check "Caller ID image" matches "$callerid/orbit-id-fw.bin" 30e57b3bc8e9ceaf0697ada40bc742e41217fc0c1034a4b2f5941094582593b0
 check "Caller ID trial helper" matches "$callerid/stm32/reference_trial.py" 347ba6d214aa78e1d454cc38e78db66dfc474fad28b2e0b9d53ac5cbb0da71d0

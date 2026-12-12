@@ -101,7 +101,7 @@ Open **Mobile data & SIMs → Add eSIM** in the right toolbar. Scan a QR image o
 
 ### Phone
 
-The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) supports touch and keyboard dialing. For handset calls, close the lid and listen at the slits beside CODI at the Enter-key end. Keep your cheek off the touch panel. The mic connects only on an active call. A caller heard Lucky Mobile’s automated greeting clearly. Outgoing microphone audio still needs confirmation. With Linux awake and Phone running, the new cover application can send answer, end and decline gestures. These passed an offline simulation on the physical cover. The caller ID update displays the incoming number on both screens while ringing, including when the lid is closed. Anyone nearby can see the cover. The previews use a fictional number.
+The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) supports touch and keyboard dialing. For handset calls, close the lid and listen at the slits beside CODI at the Enter-key end. On CODI, double-tap to answer or hold to decline. During a call, tap once, lift briefly and hold the same spot for 1.2 seconds to end. The mic connects only on an active call. A caller heard Lucky Mobile’s automated greeting clearly. Outgoing microphone audio still needs confirmation. With Linux awake and Phone running, a live incoming call opened the phone panel with the toolbar closed and connected both audio streams. The caller ID update displays the incoming number on both screens while ringing, including when the lid is closed. Anyone nearby can see the cover. The previews use a fictional number.
 
 <details>
 <summary>See the dialer and incoming call screen</summary>
@@ -118,7 +118,7 @@ The experimental [Phone panel](docs/firmware.md#phone-and-cover-controls) suppor
 
 ## Remaining Linux limitations
 
-- The modem supports offline physical SIM and eSIM inventory on this unit. An activated Lucky Mobile physical SIM passed a brief desktop HTTPS test with Wi-Fi disabled. Sustained use, other carriers, incoming network calls, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
+- The modem supports offline physical SIM and eSIM inventory on this unit. An activated Lucky Mobile physical SIM passed a brief desktop HTTPS test with Wi-Fi disabled. Sustained use, other carriers, incoming calls during deep sleep, SMS and eSIM downloads remain unverified. Keep Wi-Fi or a hotspot available.
 - [GPS bring-up](firmware/gnss/README.md) has an experimental driver candidate. No verified location fix, rear camera, NFC or fingerprint reader.
 - Wi-Fi is off during sleep and no WPA3-only networks.
 
