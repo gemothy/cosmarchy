@@ -68,3 +68,25 @@ class Distribution(unittest.TestCase):
                 if '://' in dest or dest.startswith('#'):
                     continue
                 self.assertTrue((path.parent/dest.split('#')[0]).exists(),dest)
+
+
+class Observation(unittest.TestCase):
+    def setUp(self):
+        self.report=runpy.run_path(str(root/'tools/soak-report.py'))['summarize']
+        self.rows=[dict(sample=i,seconds=i*120,free_mb=3499+i,awake=True,link=True,calls=True,
+                        service=True,modem_idle=True,speech_closed=True,phone_audio_closed=True,
+                        restarts=0,suspended=1,failed_suspends=0) for i in range(61)]
+
+    def test_complete(self):
+        self.assertEqual(self.report(self.rows)['duration_s'],7200)
+
+    def test_missing_or_duplicate(self):
+        for rows in (self.rows[:-1],self.rows[:60]+self.rows[59:60]):
+            with self.assertRaises(ValueError):
+                self.report(rows)
+
+    def test_disturbance(self):
+        for field,value in [('link',None),('restarts',1),('calls',False),('seconds',120),
+                            ('phone_audio_closed',False),('error','OSError'),('failed_suspends',1)]:
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                self.report(self.rows[:30]+[dict(self.rows[30],**{field:value})]+self.rows[31:])

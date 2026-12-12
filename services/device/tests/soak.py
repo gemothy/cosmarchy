@@ -20,7 +20,8 @@ def sample():
                 calls=cover.get('callerid')=='1' if on else None,
                 service=active, restarts=int(output('systemctl','show','-p','NRestarts','--value','cosmo-cover')),
                 modem_idle=not Path('/dev/wwan0at0').exists(), speech_closed=not Path('/dev/ccci_aud').exists(),
-                phone_audio_closed=all(p.read_text().strip()=='closed' for p in Path('/proc/asound/cosmo').glob('pcm7*/sub0/status')),
+                phone_audio_closed=all((Path('/proc/asound/cosmo')/device/'sub0/status').read_text().strip()=='closed'
+                                       for device in ('pcm7p','pcm7c')),
                 suspended=int((stats/'success').read_text()), failed_suspends=int((stats/'fail').read_text()),
                 free_mb=int(Path('/proc/meminfo').read_text().split('MemAvailable:')[1].split()[0])//1024)
 
